@@ -159,15 +159,16 @@ fn scalar(value: Option<&Yaml>) -> Result<Option<String>, NotScalar> {
     }
 }
 
-/// Reads and parses `config.yaml` from `config_dir`.
+/// Reads and parses the service list at `path`: `config.yaml` in the config
+/// dir, or `[services] config_file` from `isanager.ini` (D29).
 ///
 /// # Errors
 ///
 /// [`ConfigError::NotFound`] when the file does not exist,
 /// [`ConfigError::Unreadable`] when it cannot be read as UTF-8 text, and the
 /// errors of [`parse`].
-pub fn load(config_dir: &Path) -> Result<Config, ConfigError> {
-    let path = config_dir.join(CONFIG_FILE);
+pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    let path = path.to_owned();
     let content = match std::fs::read_to_string(&path) {
         Ok(content) => content,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
@@ -469,7 +470,7 @@ mod tests {
             "services:\n  - {code: a, path: /srv/a}\n",
         )
         .unwrap();
-        let config = load(dir.path()).unwrap();
+        let config = load(&dir.path().join(CONFIG_FILE)).unwrap();
         assert_eq!(config.services, vec![srv("a", "/srv/a", "a", None)]);
     }
 
@@ -478,15 +479,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(CONFIG_FILE);
 
-        let err = load(dir.path()).unwrap_err();
+        let err = load(&dir.path().join(CONFIG_FILE)).unwrap_err();
         assert_eq!(err.to_string(), format!("{} not found", path.display()));
 
         std::fs::write(&path, b"services: \xff\n").unwrap();
-        let err = load(dir.path()).unwrap_err();
+        let err = load(&dir.path().join(CONFIG_FILE)).unwrap_err();
         assert!(matches!(err, ConfigError::Unreadable { .. }), "{err}");
 
         std::fs::write(&path, "").unwrap();
-        let err = load(dir.path()).unwrap_err();
+        let err = load(&dir.path().join(CONFIG_FILE)).unwrap_err();
         assert_eq!(
             err.to_string(),
             format!("{} is empty or malformed", path.display())
@@ -494,7 +495,7 @@ mod tests {
 
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        let err = load(dir.path()).unwrap_err();
+        let err = load(&dir.path().join(CONFIG_FILE)).unwrap_err();
         assert!(
             err.to_string()
                 .starts_with(&format!("cannot read {}: ", path.display())),

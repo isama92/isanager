@@ -49,7 +49,7 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 | Module | Part | Role |
 |---|---|---|
 | `cli.rs` | 1 | clap derive, lowercasing |
-| `settings.rs`, `logging.rs` | 0, 2 | config dir (D1), `isanager.ini` log level (D20) and `base_dir` (D15), stderr logger |
+| `settings.rs`, `logging.rs` | 0, 2 | config dir (D1), `isanager.ini` log level (D20), `base_dir` (D15) and `config_file` (D29), stderr logger |
 | `config.rs` | 3 | YAML loading, typed `Service` model |
 | `validate.rs` | 4 | ordered rules as a `ValidationError` enum |
 | `targets.rs` | 5 | target resolution |

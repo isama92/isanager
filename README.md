@@ -43,7 +43,7 @@ isanager reads its files from one config directory, the first of:
 2. `$XDG_CONFIG_HOME/isanager`, if `XDG_CONFIG_HOME` is set to an absolute path
 3. `$HOME/.config/isanager`
 
-The current directory is never used, so isanager works the same from anywhere. Create the directory and copy the examples into it:
+The current directory is never used, so isanager works the same from anywhere. `isanager.ini` always lives in this directory. The service list is `config.yaml` next to it, unless `config_file` in `isanager.ini` points somewhere else (see [Keeping the service list in a repo](#keeping-the-service-list-in-a-repo)). Create the directory and copy the examples into it:
 
 ```bash
 mkdir -p ~/.config/isanager
@@ -74,25 +74,74 @@ services:
 
 - `code` and `group` are matched case insensitively, so `isanager up Gitea` finds `gitea`. Output keeps the text as written.
 - A path can contain `${VAR}` or `$VAR`, replaced with the value of the environment variable `VAR`. Variable names use ASCII letters, digits and underscores (for `$VAR`, not starting with a digit). A variable that is not set fails that service with `environment variable 'VAR' is required, used in '<path>'` (in `status`, an error row `missing env var VAR`), and the other services still run.
-- After expansion, an **absolute path** is used as it is. A **relative path** starts from `base_dir` in `isanager.ini` when it is set (see below), and otherwise from the directory you run isanager from, so without `base_dir` it can point at a different folder each time ([docs/decisions.md](docs/decisions.md) D15).
+- After expansion, an **absolute path** is used as it is. A **relative path** starts from a folder set in `isanager.ini` (see [Where relative paths start](#where-relative-paths-start)).
 - When a service folder is not found, `level = debug` shows the full path isanager tried and what it was resolved from.
 - The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([docs/decisions.md](docs/decisions.md) D21).
 
 ### `isanager.ini`
 
-Optional. Sets the log level and the base folder of relative service paths:
+Optional. Sets the log level, where the service list lives and where relative service paths start:
 
 ```ini
 [logging]
 level = error
 
 [services]
+config_file = ${SERVICES_DIR}/isanager.yaml
 base_dir = ${SERVICES_DIR}
 ```
 
 - `level` is one of `error` (the default), `warning`, `info` or `debug`. Logs go to stderr.
-- `base_dir` is where relative service paths start. It can use `${VAR}` and `$VAR` like a service path, and must be absolute once expanded, otherwise isanager stops with exit code 2. Without it (or empty), relative paths start from the current directory. With `base_dir = /var/docker`, `path: metube` means `/var/docker/metube` and `path: /srv/metube` stays `/srv/metube`.
+- `config_file` is the service list to read instead of `config.yaml` in the config directory. Any file name works.
+- `base_dir` is the folder relative service paths start from.
+- `config_file` and `base_dir` can use `${VAR}` and `$VAR` like a service path, and must be absolute once expanded, otherwise isanager stops with exit code 2. An empty value is the same as leaving the line out.
 - Lines starting with `;` or `#` are comments. A line isanager cannot read is skipped with a warning.
+
+### Where relative paths start
+
+A service `path` that starts with `/` (after expanding variables) is always used exactly as written. For a relative path such as `path: metube`, isanager picks the starting folder like this:
+
+1. `base_dir`, if you set it.
+2. Otherwise the folder that holds `config_file`, if you set it.
+3. Otherwise the folder you run isanager from. This is rarely what you want, because the same entry then points somewhere else depending on where you are.
+
+| You set in `isanager.ini` | Service list read from | `path: metube` points to |
+|---|---|---|
+| nothing | `~/.config/isanager/config.yaml` | `./metube`, from wherever you run isanager |
+| `base_dir = /var/docker` | `~/.config/isanager/config.yaml` | `/var/docker/metube` |
+| `config_file = /srv/repo/isanager.yaml` | `/srv/repo/isanager.yaml` | `/srv/repo/metube` |
+| both of the above | `/srv/repo/isanager.yaml` | `/var/docker/metube` |
+
+To check what isanager decided, set `level = debug`: it prints `config_file:` and `base_dir:` at startup (with `(folder of config_file)` when `base_dir` comes from rule 2), and for a folder that is not found, the full path it tried and which rule it used.
+
+### Keeping the service list in a repo
+
+If your services live in one git repository, the service list can live there too, and be committed together with the services it describes. For example:
+
+```
+/var/Dev/nas-services/
+├── isanager.yaml          <- the service list
+├── metube/compose.yaml
+└── gitea/compose.yaml
+```
+
+`~/.config/isanager/isanager.ini` then only needs one line in `[services]`:
+
+```ini
+[services]
+config_file = ${VAR_DIR_SERVICES}/isanager.yaml
+```
+
+with `export VAR_DIR_SERVICES=/var/Dev/nas-services` in your shell profile. In `isanager.yaml`, paths are relative to the repo:
+
+```yaml
+services:
+  - code: metube
+    path: metube        # /var/Dev/nas-services/metube
+    group: downloads
+```
+
+Adding a service is then one entry in `isanager.yaml`, in the same commit as the service's own folder. Clones of the repo in other places work the same way, as long as `VAR_DIR_SERVICES` points at them.
 
 ## Usage
 

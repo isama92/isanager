@@ -972,3 +972,96 @@ fn empty_path_is_not_the_base_dir() {
     assert_eq!(stdout, "0 ok, 2 failed: a, b\n");
     assert_eq!(docker_calls(&log), Vec::<String>::new());
 }
+
+/// D29: `config_file` loads the service list from anywhere, and relative
+/// service paths then start from its folder. Nothing is read from the config
+/// dir's `config.yaml`.
+#[test]
+fn config_file_in_a_repo() {
+    let mut isa = isanager();
+    let repo = isa.root.path().join("repo");
+    std::fs::create_dir_all(repo.join("abc")).unwrap();
+    std::fs::write(
+        repo.join("isanager.yaml"),
+        "services:\n  - code: abc\n    path: abc\n",
+    )
+    .unwrap();
+    isa.write_ini("[logging]\nlevel = debug\n[services]\nconfig_file = ${REPO}/isanager.yaml\n")
+        .write_config("this would not parse: [");
+    isa.env("REPO", &repo);
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["up", "abc"]);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    assert_eq!(stdout, "1 ok\n");
+    let file = repo.join("isanager.yaml");
+    assert!(
+        stderr.contains(&format!("config_file: {}\n", file.display())),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!(
+            "base_dir: {} (folder of config_file)\n",
+            repo.display()
+        )),
+        "{stderr}"
+    );
+    let dir = repo.join("abc").canonicalize().unwrap();
+    assert_eq!(
+        docker_calls(&log),
+        vec![format!("{}: compose up -d", dir.display())]
+    );
+}
+
+/// D29: `base_dir` wins over the folder of `config_file`.
+#[test]
+fn base_dir_wins_over_config_file_folder() {
+    let mut isa = isanager();
+    let repo = isa.root.path().join("repo");
+    let base = isa.root.path().join("base");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::create_dir_all(base.join("abc")).unwrap();
+    std::fs::write(
+        repo.join("isanager.yaml"),
+        "services:\n  - code: abc\n    path: abc\n",
+    )
+    .unwrap();
+    isa.write_ini(&format!(
+        "[services]\nconfig_file = {}\nbase_dir = {}\n",
+        repo.join("isanager.yaml").display(),
+        base.display()
+    ));
+    let log = log_docker_calls(&mut isa);
+    let (code, _, stderr) = run(&mut isa, &["up", "abc"]);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    let dir = base.join("abc").canonicalize().unwrap();
+    assert_eq!(
+        docker_calls(&log),
+        vec![format!("{}: compose up -d", dir.display())]
+    );
+}
+
+/// D29: a relative `config_file` and a missing one both exit 2.
+#[test]
+fn invalid_or_missing_config_file_exits_2() {
+    let mut isa = isanager();
+    isa.write_ini("[services]\nconfig_file = isanager.yaml\n");
+    let (code, _, stderr) = run(&mut isa, &["up", "abc"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("invalid config_file 'isanager.yaml' in "),
+        "{stderr}"
+    );
+
+    let mut isa = isanager();
+    let missing = isa.root.path().join("nope.yaml");
+    isa.write_ini(&format!(
+        "[services]\nconfig_file = {}\n",
+        missing.display()
+    ));
+    let (code, _, stderr) = run(&mut isa, &["up", "abc"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&format!("{} not found", missing.display())),
+        "{stderr}"
+    );
+}
