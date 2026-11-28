@@ -26,6 +26,21 @@ pub struct Service {
     pub group: Option<String>,
 }
 
+impl Service {
+    /// True when `target` names this service: its `group` with `by_group`,
+    /// otherwise its `code`. `target` must already be lowercase, as the CLI
+    /// makes it; the config value is lowercased here, so matching is case
+    /// insensitive while the original text stays for display (D5). A missing
+    /// value never matches.
+    #[must_use]
+    pub fn matches(&self, target: &str, by_group: bool) -> bool {
+        let value = if by_group { &self.group } else { &self.code };
+        value
+            .as_deref()
+            .is_some_and(|value| value.to_lowercase() == target)
+    }
+}
+
 /// The loaded `config.yaml`. Only `services` is used, other keys are ignored.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -455,5 +470,35 @@ mod tests {
                 .starts_with(&format!("cannot read {}: ", path.display())),
             "{err}"
         );
+    }
+
+    /// `Service::matches` compares the lowercase target with `code`, or
+    /// `group` with `by_group`, case insensitively (D5).
+    #[test]
+    fn service_matches() {
+        let full = srv("AbC", "/a", "Web", Some("G1"));
+        let bare = Service {
+            code: Some("abc".to_owned()),
+            ..Service::default()
+        };
+        let cases = [
+            (&full, "abc", false, true),
+            (&full, "g1", true, true),
+            (&full, "g1", false, false),
+            (&full, "abc", true, false),
+            (&full, "web", false, false),
+            (&full, "ab", false, false),
+            (&bare, "abc", false, true),
+            (&bare, "abc", true, false),
+            (&Service::default(), "", false, false),
+            (&Service::default(), "", true, false),
+        ];
+        for (service, target, by_group, expected) in cases {
+            assert_eq!(
+                service.matches(target, by_group),
+                expected,
+                "{service:?} {target:?} by_group={by_group}"
+            );
+        }
     }
 }

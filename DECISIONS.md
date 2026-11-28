@@ -18,7 +18,7 @@ Exit codes used below are defined in D11.
 - **Choice:** fix.
 - **Rust:** `-h`/`--help` prints help and exits 0. `-V`/`--version` prints the version and exits 0. Parse errors (unknown command, unknown flag, no arguments) print the CLI library's message and exit 2.
 - **Why:** standard CLI behaviour, and a parse error is reported precisely instead of as a missing command.
-- **Parts:** 1, 11.
+- **Parts:** 1, 4, 11.
 
 ## D3. Invalid `LOG_LEVEL`
 
@@ -44,7 +44,7 @@ Exit codes used below are defined in D11.
 - **Choice:** fix.
 - **Rust:**
   - `code`, `path`, `name` and `group` that are integers, floats or booleans are converted to strings at load time.
-  - `code` and `group` are compared with targets case insensitively. The original text is kept for display.
+  - `code` and `group` are compared with targets case insensitively: both sides are lowercased (Rust `to_lowercase`, like Python's `lower`), not fully case folded, so `straße` does not match `STRASSE`. The original text is kept for display.
   - A service that is not a mapping, or a `code`, `path`, `name` or `group` that is a list or mapping, is a load error naming the service position. Exit 2.
   - YAML `null` counts as missing, so validation rules 8 and 9 still apply as in Python. `services` missing or `null` is an empty list, as in Python.
   - Error messages (added in Part 3): ``<path>: `services` must be a list``, `<path>: service <n> is not a mapping` and ``<path>: service <n> `<field>` must be a string, number or boolean``, with `<n>` counted from 1.
