@@ -21,11 +21,7 @@
       "Read(../isanager/**)"
     ],
     "deny": [
-      "Bash(docker:*)",
-      "Read(./.env)",
-      "Read(./config.yaml)",
-      "Read(../isanager/.env)",
-      "Read(../isanager/config.yaml)"
+      "Bash(docker:*)"
     ]
   },
   "hooks": {
