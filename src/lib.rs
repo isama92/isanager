@@ -5,6 +5,7 @@
 
 pub mod cli;
 pub mod config;
+pub mod expand;
 pub mod logging;
 pub mod settings;
 pub mod targets;
