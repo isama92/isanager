@@ -1,3 +1,162 @@
 # isanager
 
-> Work in progress: Rust rewrite of isanager. See [RUST_MIGRATION.md](RUST_MIGRATION.md) for the migration status and the steps after it is finished.
+Manage your docker compose services.
+
+Start, stop, update and inspect the docker compose services declared in one config file. One by one, by group, or all together.
+
+This is the Rust rewrite of the original Python isanager. Where it behaves differently, [DECISIONS.md](DECISIONS.md) explains what changed and why.
+
+## Compatibility
+
+- Linux only.
+- Needs `docker` with the Compose v2 plugin (`docker compose`) on `PATH`. isanager only runs the `docker` command, it never talks to the Docker socket.
+
+## Installation
+
+Install [rustup](https://rustup.rs). The repository pins its Rust version in `rust-toolchain.toml`, and rustup installs that version on the first build. Then, from a clone of this repository:
+
+```bash
+cargo install --locked --path .
+```
+
+This puts the `isanager` binary in `~/.cargo/bin`, which rustup adds to your `PATH`. Run the same command again to update it. Release binaries are not published yet.
+
+## Configuration
+
+isanager reads its files from one config directory, the first of:
+
+1. `$ISANAGER_CONFIG_DIR`, if set and not empty
+2. `$XDG_CONFIG_HOME/isanager`, if `XDG_CONFIG_HOME` is set to an absolute path
+3. `$HOME/.config/isanager`
+
+The current directory is never used, so isanager works the same from anywhere. Create the directory and copy the examples into it:
+
+```bash
+mkdir -p ~/.config/isanager
+cp config.yaml.example ~/.config/isanager/config.yaml
+cp isanager.ini.example ~/.config/isanager/isanager.ini
+```
+
+### `config.yaml`
+
+The list of services. Each service has:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `code` | yes | The name used on the command line. |
+| `path` | yes | The folder holding the service's compose file. docker runs there. |
+| `name` | no | Shown in output instead of the code. Defaults to the code. |
+| `group` | no | Used with `-g` to target several services at once. |
+
+```yaml
+services:
+  - code: nextcloud
+    path: '/srv/docker/nextcloud'
+    name: 'Nextcloud'
+    group: cloud
+  - code: gitea
+    path: '${SERVICES_DIR}/gitea'
+```
+
+- `code` and `group` are matched case insensitively, so `isanager up Gitea` finds `gitea`. Output keeps the text as written.
+- **Use absolute paths.** A relative `path` is resolved against the directory you run isanager from, not against the config directory, so it can point at a different folder each time ([DECISIONS.md](DECISIONS.md) D15).
+- A path can contain `${VAR}`, replaced with the value of the environment variable `VAR`. Variable names use ASCII letters, digits and underscores. A variable that is not set fails that service with `environment variable 'VAR' is required, used in '<path>'` (in `status`, an error row `missing env var VAR`), and the other services still run.
+- The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([DECISIONS.md](DECISIONS.md) D21).
+
+### `isanager.ini`
+
+Optional. Only sets the log level:
+
+```ini
+[logging]
+level = error
+```
+
+`level` is one of `error` (the default), `warning`, `info` or `debug`. Logs go to stderr. Lines starting with `;` or `#` are comments. A line isanager cannot read is skipped with a warning.
+
+## Usage
+
+```
+isanager [OPTIONS] <COMMAND> [TARGETS]...
+```
+
+Targets are service codes, or group names with `-g`. `-a` targets every service.
+
+| Command | What it runs, in each service's folder |
+|---|---|
+| `up` | `docker compose up -d` |
+| `down` | `docker compose down` |
+| `recreate` | `docker compose up -d --force-recreate` |
+| `update` | `docker compose pull`, then `docker compose up -d --force-recreate` only if the pull succeeded. After all services, `docker image prune -f` runs once if at least one service was recreated. |
+| `logs` | `docker compose logs`, or `docker compose logs -f` with `-f`. Exactly one service. |
+| `status` | A table of the services (see below). Without targets it lists every service. |
+
+| Option | Meaning |
+|---|---|
+| `-g`, `--group` | The targets are groups, not service codes. |
+| `-a`, `--all` | Target every service. Not allowed with targets or with `-g`. |
+| `-f`, `--follow` | Follow the log output. Only with `logs`. |
+| `-h`, `--help` | Print help. |
+| `-V`, `--version` | Print the version. |
+
+Examples:
+
+- `isanager up srvname`: bring up the service `srvname`
+- `isanager update srv1 srv2`: update the services `srv1` and `srv2`
+- `isanager up grpname -g`: bring up every service in the group `grpname`
+- `isanager up grp1 grp2 -g`: bring up every service in the group `grp1` or `grp2`
+- `isanager up -a`: bring up every service
+- `isanager logs srvname -f`: follow the logs of `srvname` (Ctrl+C to stop)
+- `isanager status`: show the status of every service
+- `isanager status grpname -g`: show the status of the services in the group `grpname`
+
+`up`, `down`, `recreate` and `update` go on with the next service when one fails, and end with a summary line such as `3 ok, 2 failed: foo, bar`. docker's output is shown only when a command fails, or always with `level = debug`.
+
+### `status`
+
+```
+NAME       GROUP  STATUS  HEALTH   CONTAINERS  UPTIME
+Nextcloud  cloud  up      healthy  2/2         2 hours
+gitea      -      down             0/1
+```
+
+- `STATUS` is `up` when at least one container runs, `restarting` when none runs but one is stuck in a restart loop, and `down` otherwise.
+- `HEALTH` is the healthcheck result when the service has one.
+- A service whose state cannot be read gets an `error` row with the reason, for example `path not found: /srv/docker/nextcloud`.
+- Colours are used only when stdout is a terminal and `NO_COLOR` is not set (or empty). For long lists, `isanager status | less` works.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Everything succeeded. Stopping `logs` with Ctrl+C counts as success. |
+| 1 | At least one service failed, `status` has an error row or could not write its table, or the final `docker image prune -f` failed. |
+| 2 | Usage or configuration error: invalid arguments, a validation failure, a missing or malformed `config.yaml`, or an invalid `isanager.ini`. |
+
+## Migrating from the Python version
+
+1. Move `config.yaml` to the config directory (see [Configuration](#configuration)) and make every `path` absolute.
+2. Replace `.env` with `isanager.ini`: `LOG_LEVEL=debug` becomes `level = debug` under `[logging]`. isanager no longer reads `.env` or the `LOG_LEVEL` environment variable. Variables used in `${VAR}` paths must now be set in the real environment.
+3. Remove the `isanager()` function from your `.zshrc` or `.bashrc`, open a new shell, and check with `type isanager` that it points to the installed binary.
+
+Every other difference is listed in [DECISIONS.md](DECISIONS.md).
+
+## Known limitations
+
+- Relative service paths resolve against the current directory, not the config directory ([DECISIONS.md](DECISIONS.md) D15). Use absolute paths.
+
+## Development
+
+See [CLAUDE.md](CLAUDE.md) for the architecture and conventions. Every change must pass the same checks as CI:
+
+```bash
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
+cargo cov
+cargo deny check
+```
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

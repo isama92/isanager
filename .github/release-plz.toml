@@ -1,0 +1,16 @@
+# Used by .github/workflows/release-plz.yml (disabled until Part 13).
+[workspace]
+# Cut a git tag and a GitHub release for every version bump. The release
+# event triggers the binary build in release.yml.
+git_release_enable = true
+git_tag_enable = true
+# v-prefixed tags, used in the release.yml asset names.
+git_tag_name = "v{{ version }}"
+git_release_name = "v{{ version }}"
+# Maintain CHANGELOG.md from Conventional Commit messages.
+changelog_update = true
+# A binary application, never published to crates.io.
+publish = false
+# Find the last released version from git tags, not from crates.io, where
+# this crate has no entry (without it release-plz never opens a release PR).
+git_only = true

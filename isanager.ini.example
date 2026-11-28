@@ -1,0 +1,7 @@
+; Copy to the config directory as isanager.ini, for example
+; ~/.config/isanager/isanager.ini (see README.md, Configuration).
+; The file is optional: without it the log level is error.
+
+[logging]
+; One of error, warning, info, debug. Logs go to stderr.
+level = error

@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Manage your docker compose services"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/isama92/isanager-v2"
 publish = false
 
 [dependencies]

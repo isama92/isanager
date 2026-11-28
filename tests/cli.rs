@@ -832,3 +832,31 @@ fn status_colours_only_a_terminal_without_no_color() {
         );
     }
 }
+
+/// Part 12: the shipped examples load without warnings and drive a real run.
+/// `${SERVICES_DIR}` points at a temp dir holding the second service's folder.
+#[test]
+fn examples_load_and_run() {
+    let mut isa = isanager();
+    isa.write_config(include_str!("../config.yaml.example"))
+        .write_ini(include_str!("../isanager.ini.example"));
+    let services_dir = isa.root.path().join("services");
+    std::fs::create_dir_all(services_dir.join("second_service"))
+        .expect("failed to create service dir");
+    isa.env("SERVICES_DIR", &services_dir)
+        .env("FAKE_DOCKER_STDOUT", RUNNING_PS);
+    let (code, stdout, stderr) = run_status(&mut isa);
+    // 0 or 1 depending on whether the absolute example path exists here,
+    // never a configuration error.
+    assert_ne!(code, Some(2), "stderr: {stderr}");
+    assert!(stderr.is_empty(), "unexpected stderr: {stderr}");
+    for name in ["Optional Service Name", "second_service_code"] {
+        assert!(stdout.contains(name), "missing {name:?} in:\n{stdout}");
+    }
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line.starts_with("second_service_code") && line.contains(" up ")),
+        "second service not up:\n{stdout}"
+    );
+}
