@@ -62,7 +62,8 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 
 - **Unit tests:** the `Runner` trait has one method per spawn mode: merged streamed output (7a), attached terminal (7b), captured stdout and stderr (10a). A `FakeRunner` records `(cwd, argv)` and returns scripted results. Logic around spawning (trimming, debug vs error logging, update sequencing, status error rows) lives above the trait in pure functions.
 - **End to end tests** (`tests/cli.rs`): always spawn the binary through the `isanager()` helper, never with `Command::new` directly. The helper gives every invocation a fresh temp dir as `ISANAGER_CONFIG_DIR`, a separate empty working directory, an empty temp `HOME`, `tests/fixtures/bin` first on `PATH` (without empty entries), and removes `NO_COLOR` and `XDG_CONFIG_HOME` from the inherited env (set them explicitly when a test needs them). If the end to end tests ever move into several files, move the helper to `tests/common/mod.rs` rather than copying it.
-- **Fake docker:** Part 7 adds the POSIX shell script `tests/fixtures/bin/docker`. It records cwd and argv to a log file, and its output and exit code are driven by `FAKE_DOCKER_*` env vars. Until it exists, the real `docker` further down `PATH` would be found, so no test may reach a docker call before Part 7 adds the fake.
+- **Fake docker:** the POSIX shell script `tests/fixtures/bin/docker` shadows the real one on `PATH`. If `FAKE_DOCKER_LOG` is set it appends `<physical cwd>: <argv>` per call, it prints `FAKE_DOCKER_STDOUT` and `FAKE_DOCKER_STDERR` when non empty, and exits with `FAKE_DOCKER_EXIT` (default 0). `tests/fake_docker.rs` pins this contract: extend both together.
+- **Real processes in unit tests:** `runner/system.rs` tests spawn `sh` and `pwd`, never `docker`.
 - Never run the real `docker` (it is denied in `.claude/settings.json`).
 
 ## Conventions

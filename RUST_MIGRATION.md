@@ -387,7 +387,7 @@ Pure logic, no Docker needed:
 
 Process and output:
 
-- [ ] Part 7a. Captured execution (merged streams, streamed debug lines, error dump on failure)
+- [x] Part 7a. Captured execution (merged streams, streamed debug lines, error dump on failure)
 - [ ] Part 7b. Attached execution (inherited stdio, Ctrl+C is success, wait for child)
 - [ ] Part 8. `up`, `down`, `recreate`, `update` (continue on failure, `update` = 3 steps)
 - [ ] Part 9. `logs` with optional `-f`
