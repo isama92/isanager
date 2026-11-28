@@ -392,7 +392,7 @@ Process and output:
 - [x] Part 8. `up`, `down`, `recreate`, `update` (continue on failure, `update` = 3 steps)
 - [x] Part 9. `logs` with optional `-f`
 - [x] Part 10a. `status` collection, parallel (max 8), order preserved, never aborts
-- [ ] Part 10b. ps JSON parsing (array and JSON lines)
+- [x] Part 10b. ps JSON parsing (array and JSON lines)
 - [ ] Part 10c. Summary rules (state, health, counts, uptime)
 - [ ] Part 10d. Table rendering, colours, TTY and `NO_COLOR`, broken pipe
 - [ ] Part 11. Entry point, dispatch, exit codes
