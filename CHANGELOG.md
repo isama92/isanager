@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2](https://github.com/isama92/isanager/compare/v0.1.1...v0.1.2) - 2026-11-28
+
+### Added
+
+- base_dir for relative service paths and $VAR expansion ([#27](https://github.com/isama92/isanager/pull/27))
+
+### Other
+
+- only feat and fix commits open a release PR ([#26](https://github.com/isama92/isanager/pull/26))
+
 ## [0.1.1](https://github.com/isama92/isanager/compare/v0.1.0...v0.1.1) - 2026-11-28
 
 ### Other
