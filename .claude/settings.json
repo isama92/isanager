@@ -10,6 +10,13 @@
       "Bash(cargo clippy:*)",
       "Bash(cargo tree:*)",
       "Bash(cargo doc:*)",
+      "Bash(cargo llvm-cov:*)",
+      "Bash(cargo deny:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)",
       "Read(../isanager/**)"
     ],
     "deny": [
@@ -18,6 +25,19 @@
       "Read(./config.yaml)",
       "Read(../isanager/.env)",
       "Read(../isanager/config.yaml)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && cargo fmt --all --quiet 2>/dev/null || true"
+          }
+        ]
+      }
     ]
   }
 }
