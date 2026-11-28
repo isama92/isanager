@@ -382,7 +382,7 @@ Pure logic, no Docker needed:
 - [x] Part 2. `.env` loading (no override, feeds expansion and child env) and `LOG_LEVEL` logging to stderr (replaced by `isanager.ini`, DECISIONS.md D20)
 - [x] Part 3. `config.yaml` loading and service model (non string scalars, missing file handling)
 - [x] Part 4. Validation, 10 ordered rules, `name` defaulting
-- [ ] Part 5. Target resolution (CLI order, dedup, status lists all)
+- [x] Part 5. Target resolution (CLI order, dedup, status lists all)
 - [ ] Part 6. `${VAR}` expansion with named missing var error
 
 Process and output:
