@@ -1,6 +1,6 @@
 # Decisions
 
-Where the Rust isanager deliberately behaves differently from the Python reference in `../isanager`, and why. Each entry answers an item from the "Decisions to record" checklist in `RUST_MIGRATION.md` (D1 to D12) or a gap found while reading the code (D13 and later). All entries were confirmed by the project owner on 2026-11-28. Choices are "keep" (Python parity), "fix" or "defer" (known limitation, handled later).
+Where the Rust isanager deliberately behaves differently from the original Python version (archived at https://github.com/isama92/isanager-python), and why. Each entry answers an item from the "Decisions to record" checklist in `RUST_MIGRATION.md` (D1 to D12) or a gap found while reading the code (D13 and later). All entries were confirmed by the project owner on 2026-11-28. Choices are "keep" (Python parity), "fix" or "defer" (known limitation, handled later).
 
 Exit codes used below are defined in D11.
 

@@ -407,14 +407,14 @@ After the migration (manual, see Part 13, not part of the per part workflow):
 
 - [ ] 1. Parity check on the real setup
 - [ ] 2. Switch over (binary installed, config moved, shell function removed)
-- [ ] 3. Archive notice in the Python README, pushed
-- [ ] 4. Python repo renamed and archived
-- [ ] 5. `isanager-v2` renamed to `isanager`
-- [ ] 6. Branch protection and Actions checked
-- [ ] 7. Git remote updated
-- [ ] 8. Local folders renamed
-- [ ] 9. Claude settings and CLAUDE.md cleaned *(agent)*
-- [ ] 10. `isanager-v2` links replaced *(agent)*
+- [ ] 3. Archive notice in the Python README, pushed (skipped before archiving: needs unarchive, push the notice, archive again)
+- [x] 4. Python repo renamed and archived
+- [x] 5. `isanager-v2` renamed to `isanager`
+- [x] 6. Branch protection and Actions checked
+- [x] 7. Git remote updated
+- [x] 8. Local folders renamed
+- [x] 9. Claude settings and CLAUDE.md cleaned *(agent)*
+- [x] 10. `isanager-v2` links replaced *(agent)*
 - [ ] 11. Migration docs cleaned up *(agent)*
 - [ ] 12. Release workflows enabled and tested *(you, then agent)*
 

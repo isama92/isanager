@@ -6,9 +6,9 @@ Guidance for Claude Code when working in this repository.
 
 `isanager` is a Linux CLI that wraps `docker compose` to manage services declared in `config.yaml`: `up`, `down`, `update`, `recreate`, `logs` and `status`, on one service, several services, groups (`-g`) or all services (`-a`).
 
-This repository is a Rust rewrite of the Python implementation in `../isanager`, which is the read only behaviour reference. `RUST_MIGRATION.md` is the inventory of behaviour to migrate, split into parts with a checklist. `DECISIONS.md` records every place where Rust deliberately differs from Python. When the Python code and `RUST_MIGRATION.md` disagree, the code wins: report the disagreement.
+isanager is a Rust rewrite of the original Python implementation, now archived at https://github.com/isama92/isanager-python. `DECISIONS.md` records every place where Rust deliberately differs from Python. `RUST_MIGRATION.md` holds the finished migration inventory and the remaining post migration steps (Part 13) until it is cleaned up.
 
-The project, crate and binary are all called `isanager`. The local folder name is an accident of history: never use `isanager-rust` in code, docs, CI or release names.
+The project, crate, binary and repository are all called `isanager`.
 
 ## Commands
 
@@ -26,7 +26,7 @@ The toolchain is pinned in `rust-toolchain.toml` (rustup installs it automatical
 
 ## Quality gate
 
-Run all five before ticking a part or claiming anything is done. CI runs exactly the same commands (`.github/workflows/ci.yml`) on the same pinned toolchain. CI pins `cargo-llvm-cov` 0.9.2 and `cargo-deny` 0.22.2: install the same versions locally (`cargo install --locked cargo-llvm-cov@0.9.2 cargo-deny@0.22.2`) and bump both places together. CI can still go red without a code change when a new RustSec advisory is published, so always confirm CI on the PR.
+Run all five before claiming anything is done. CI runs exactly the same commands (`.github/workflows/ci.yml`) on the same pinned toolchain. CI pins `cargo-llvm-cov` 0.9.2 and `cargo-deny` 0.22.2: install the same versions locally (`cargo install --locked cargo-llvm-cov@0.9.2 cargo-deny@0.22.2`) and bump both places together. CI can still go red without a code change when a new RustSec advisory is published, so always confirm CI on the PR.
 
 ```bash
 cargo fmt --all --check
@@ -70,15 +70,15 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 ## Packaging and release
 
 - `config.yaml.example` and `isanager.ini.example` are the user facing examples. The end to end test `examples_load_and_run` loads both, so keep them valid when a format changes, and keep every example `path` absolute or `${VAR}` based (D15).
-- `.github/workflows/release.yml` (builds and attaches the Linux binary to a published release) and `release-plz.yml` with `.github/release-plz.toml` (release PRs, tags and releases) are **disabled**: they only have `workflow_dispatch`. Enabling them is a Part 13 step in `RUST_MIGRATION.md`. They do not run on pull requests, so they add no status checks.
+- `.github/workflows/release.yml` (builds and attaches the Linux binary to a published release) and `release-plz.yml` with `.github/release-plz.toml` (release PRs, tags and releases) are **disabled**: they only have `workflow_dispatch`. Enabling them is step 12 of Part 13 in `RUST_MIGRATION.md`. They do not run on pull requests, so they add no status checks.
 
 ## Conventions
 
-- Errors are typed enums with `thiserror`, one per domain. No `anyhow`. `ValidationError` variants display the exact Python messages.
+- Errors are typed enums with `thiserror`, one per domain. No `anyhow`. `ValidationError` variants keep the messages of the Python version.
 - Library code never panics: clippy denies `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!` and slice indexing outside tests (use `get` and return an error). `unsafe` is denied.
-- User facing messages are copied verbatim from the Python code unless `DECISIONS.md` says otherwise.
+- User facing messages stay stable: changing one is a behaviour change (see the end of the workflow).
 - Never mutate the process environment in tests (`std::env::set_var` is `unsafe` in Rust 2024). Pass an env lookup into the code under test, or set env on the spawned `Command`.
-- Port Python tests as table driven tests, one row per Python case, so the mapping stays checkable.
+- Prefer table driven tests, one row per case.
 - Every new dependency must pass `cargo deny check`. Prefer the standard library when it is enough.
 - Commit `Cargo.lock`.
 - GitHub Actions are pinned to a commit SHA with a `# vX.Y.Z` comment (Dependabot keeps both up to date). Resolve SHAs with `gh api`, never guess them.
@@ -87,10 +87,9 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 ## Workflow for every change
 
 1. Create a branch from an up to date `main`, one change per branch:
-   - migration parts: `part/NN-short-name` (e.g. `part/01-cli-parsing`)
-   - after the migration: `feat/short-name`, `fix/short-name`, `chore/short-name`, `docs/short-name`
-2. Write the tests first (for a migration part: port the relevant Python tests), see them fail, then implement.
-3. Run the full quality gate. Only when it passes is the change done; for a migration part, then tick it in the `RUST_MIGRATION.md` checklist on the same branch.
+   `feat/short-name`, `fix/short-name`, `chore/short-name` or `docs/short-name`.
+2. Write the tests first, see them fail, then implement.
+3. Run the full quality gate. Only when it passes is the change done.
 4. Commit, push and open a PR assigned to the owner (`gh pr create --assignee @me`).
 5. Run `/code-review high <PR number> --comment`.
 6. Fix the findings you agree with, reply on the PR to the ones you do not agree with giving the reason, and resolve the threads you addressed. The rulesets require every conversation to be resolved before merging. Push again.
@@ -105,4 +104,4 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
    ```
    If the merge is refused (CI red, unresolved conversation, conflict), do not force it: fix the cause or report it in the summary. Never push to `main` directly.
 
-Decisions taken during a migration part that change behaviour compared with Python go into `DECISIONS.md` in the same PR, after the owner confirms them.
+A change that makes behaviour differ from the Python version, or changes a documented behaviour, goes into `DECISIONS.md` in the same PR, after the owner confirms it.
