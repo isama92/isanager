@@ -108,7 +108,7 @@ Exit codes used below are defined in D11.
 
 - **Python:** widths counted in code points (`len`).
 - **Choice:** fix.
-- **Rust:** widths use terminal display width (`unicode-width`), so names with wide characters stay aligned. Identical to Python for ASCII.
+- **Rust:** widths use terminal display width (`unicode-width`, without its CJK ambiguous width tables), so names with wide characters stay aligned. Identical to Python for printable ASCII. Control characters can differ: `\r\n` counts as one column where Python counts two.
 - **Parts:** 10d.
 
 ## D13. Malformed `.env` lines

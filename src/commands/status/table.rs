@@ -342,6 +342,11 @@ mod tests {
              日本   e\u{301}t\u{e9}    down            0/0\n\
              abcde  x      up              1/1         2 days"
         );
+        // Unlike Python's `len`, `\r\n` counts as one column: Python pads
+        // `a\r\nb` to 5 with one space, Rust with two.
+        assert_eq!(pad("a\r\nb", 5), "a\r\nb  ");
+        assert_eq!(pad("abc", 5), "abc  ");
+        assert_eq!(pad("abcdef", 5), "abcdef");
     }
 
     /// Colours follow the cell text in STATUS and HEALTH only, as in Python,

@@ -36,7 +36,7 @@ pub fn use_color(is_terminal: bool, no_color: Option<&OsStr>) -> bool {
 
 /// Runs `status` on `services` with `runner`, logs as Python does and
 /// writes the table to `out`. Reports whether every service has a state and
-/// the table was written (`DECISIONS.md` D11, D27).
+/// the table was written or its reader went away (`DECISIONS.md` D11, D27).
 pub fn run(runner: &dyn Runner, services: &[&Service], out: &mut dyn Write, color: bool) -> bool {
     run_with(
         services,
