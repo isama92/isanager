@@ -8,7 +8,7 @@ Exit codes used below are defined in D11.
 
 - **Python:** reads `.env` and `config.yaml` from the current working directory. The README shell function `pushd`es into the repo for this reason.
 - **Choice:** fix.
-- **Rust:** both files are read from one config directory: `$ISANAGER_CONFIG_DIR` if set and non empty, otherwise `$XDG_CONFIG_HOME/isanager`, otherwise `~/.config/isanager`. There is no CWD fallback.
+- **Rust:** `config.yaml` and `isanager.ini` (D20) are read from one config directory: `$ISANAGER_CONFIG_DIR` if set and non empty, otherwise `$XDG_CONFIG_HOME/isanager` if it is non empty and absolute (as the XDG spec requires), otherwise `$HOME/.config/isanager`. There is no CWD fallback. If none of the three applies, isanager prints `cannot find the config directory: set ISANAGER_CONFIG_DIR, XDG_CONFIG_HOME or HOME` to stderr and exits 2 (added in Part 2).
 - **Why:** the binary can run from any directory without a wrapper, and a stray `config.yaml` in the current directory is never picked up by accident. Tests point `ISANAGER_CONFIG_DIR` at a temporary directory.
 - **Parts:** 0, 2, 3, 12.
 
@@ -24,7 +24,7 @@ Exit codes used below are defined in D11.
 
 - **Python:** raises `ValueError` and crashes with a traceback.
 - **Choice:** fix.
-- **Rust:** prints `invalid LOG_LEVEL '<value>', expected one of error, warning, info, debug` to stderr and exits 2. Matching stays exact and lowercase, and unset still means `error`.
+- **Rust:** the level now comes from `isanager.ini` (D20). An invalid value prints `invalid log level '<value>' in <path to isanager.ini>, expected one of error, warning, info, debug` to stderr and exits 2. Matching stays exact and lowercase (`DEBUG`, `warn` and an empty value are invalid), and a missing file or key still means `error`. The CLI is parsed before the file is read, so `--help`, `--version` and parse errors work even with an invalid level (Python crashed on `LOG_LEVEL=bad isanager --help`).
 - **Parts:** 2.
 
 ## D4. Missing or malformed `config.yaml`
@@ -105,7 +105,7 @@ Exit codes used below are defined in D11.
 
 - **Python:** python-dotenv skips lines it cannot parse.
 - **Choice:** keep the lenient behaviour.
-- **Rust:** a `.env` that cannot be parsed logs a warning and the run continues with the variables already set. Existing environment variables are never overridden.
+- **Rust:** superseded by D20 (there is no `.env` any more). The lenient behaviour carries over to `isanager.ini`: a line it cannot parse is skipped with a warning.
 - **Parts:** 2.
 
 ## D14. Deduplication of targets
@@ -155,3 +155,18 @@ Exit codes used below are defined in D11.
 - **Rust:** a target that is not valid UTF-8 is a parse error with clap's message, exit 2 (D2).
 - **Why:** codes and groups in `config.yaml` are UTF-8, so such a target can never match. Both versions fail, and Rust fails earlier.
 - **Parts:** 1.
+
+## D20. `isanager.ini` replaces `.env` and `LOG_LEVEL`
+
+- **Python:** loads `.env` into the process environment without overriding existing variables. Its values reach `${VAR}` expansion in service paths and every `docker` child. `LOG_LEVEL` (from the real environment or `.env`) sets the log level.
+- **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 2).
+- **Rust:**
+  - `.env` is not read. The `LOG_LEVEL` environment variable is ignored.
+  - The log level is read from `isanager.ini` in the config dir (D1): section `[logging]`, key `level`. A missing file or key means `error`. An invalid value exits 2 (D3).
+  - Format: `[section]` headers and `key = value` lines, split on the first `=`, both sides trimmed. Blank lines and lines starting with `;` or `#` are skipped. Section and key names are case insensitive, unknown ones are ignored, and the last value wins. No inline comments, and a leading UTF-8 byte order mark is skipped.
+  - Any other line, or a key before the first section, logs the warning `isanager.ini line <n> ignored` and the run continues. These warnings are shown whatever the level, because a broken `level` line is exactly what would hide them (python-dotenv's warnings also showed at the default level).
+  - If the file cannot be read for any reason other than not existing (it is a directory, no permission, not UTF-8, or the config dir itself is not a directory), isanager prints `cannot read <path>: <reason>` to stderr and exits 2.
+  - At debug level `<path to isanager.ini> loaded` is logged. Python's `.env not found` has no equivalent, because debug can only be switched on by a file that exists.
+  - `${VAR}` expansion (Part 6) and the `docker` child environment (Part 7) only see the real process environment.
+- **Why:** in practice `.env` only held `LOG_LEVEL`. A settings file in the config dir is explicit, and it avoids building an environment overlay to make up for `std::env::set_var` being `unsafe` in Rust 2024.
+- **Parts:** 0, 2, 6, 7, 12.

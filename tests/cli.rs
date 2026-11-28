@@ -18,7 +18,7 @@ fn fake_docker_dir() -> PathBuf {
 
 /// Env vars that change isanager's behaviour and must not leak in from the
 /// developer's shell. Tests that need one set it explicitly.
-const SCRUBBED_ENV: &[&str] = &["LOG_LEVEL", "NO_COLOR", "XDG_CONFIG_HOME"];
+const SCRUBBED_ENV: &[&str] = &["NO_COLOR", "XDG_CONFIG_HOME"];
 
 /// Name of the fake home dir inside the temp root, so a D1 fallback to
 /// `~/.config/isanager` can never reach the developer's real config.
@@ -36,6 +36,18 @@ impl Isanager {
     /// `config.yaml` and `.env` here.
     fn config_dir(&self) -> PathBuf {
         self.root.path().join("config")
+    }
+
+    /// The fake `HOME` dir (empty at start).
+    fn home_dir(&self) -> PathBuf {
+        self.root.path().join(HOME_DIR)
+    }
+
+    /// Writes `isanager.ini` into [`Self::config_dir`].
+    fn write_ini(&self, content: &str) -> &Self {
+        std::fs::write(self.config_dir().join("isanager.ini"), content)
+            .expect("failed to write isanager.ini");
+        self
     }
 }
 
@@ -181,4 +193,216 @@ fn valid_command_exits_0_silently() {
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+}
+
+/// Runs `status` and returns (exit code, stdout, stderr).
+fn run_status(isa: &mut Isanager) -> (Option<i32>, String, String) {
+    let out = isa
+        .arg("status")
+        .output()
+        .expect("failed to spawn isanager");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// True when `line` starts with a `YYYY-MM-DD HH:MM:SS,mmm - ` timestamp.
+fn has_timestamp(line: &str) -> bool {
+    let shape = "dddd-dd-dd dd:dd:dd,ddd - ";
+    line.len() > shape.len()
+        && line.bytes().zip(shape.bytes()).all(|(c, s)| {
+            if s == b'd' {
+                c.is_ascii_digit()
+            } else {
+                c == s
+            }
+        })
+}
+
+#[test]
+fn debug_level_logs_start_and_settings_file() {
+    let mut isa = isanager();
+    isa.write_ini("[logging]\nlevel = debug\n");
+    let ini = isa.config_dir().join("isanager.ini");
+    let (code, stdout, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    assert_eq!(stdout, "");
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.len(), 2, "stderr: {stderr}");
+    for line in &lines {
+        assert!(has_timestamp(line), "line: {line}");
+    }
+    assert!(
+        lines[0].ends_with(" - isanager - INFO - isanager started"),
+        "{stderr}"
+    );
+    assert!(
+        lines[1].ends_with(&format!(" - isanager - DEBUG - {} loaded", ini.display())),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn info_level_hides_debug_lines() {
+    let mut isa = isanager();
+    isa.write_ini("[logging]\nlevel = info\n");
+    let (code, _, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(0));
+    assert_eq!(stderr.lines().count(), 1, "stderr: {stderr}");
+    assert!(stderr.contains("INFO - isanager started"));
+}
+
+/// DECISIONS.md D3 and D20: an invalid level exits 2 with a clear message.
+#[test]
+fn invalid_level_exits_2() {
+    for value in ["DEBUG", "warn", ""] {
+        let mut isa = isanager();
+        isa.write_ini(&format!("[logging]\nlevel = {value}\n"));
+        let ini = isa.config_dir().join("isanager.ini");
+        let (code, stdout, stderr) = run_status(&mut isa);
+        assert_eq!(code, Some(2), "value: {value:?}");
+        assert_eq!(stdout, "");
+        assert_eq!(
+            stderr,
+            format!(
+                "invalid log level '{value}' in {}, expected one of error, warning, info, debug\n",
+                ini.display()
+            )
+        );
+    }
+}
+
+/// The CLI is parsed before the settings file is read (DECISIONS.md D3).
+#[test]
+fn help_ignores_invalid_settings() {
+    let mut isa = isanager();
+    isa.write_ini("[logging]\nlevel = nope\n");
+    let status = isa
+        .arg("--help")
+        .status()
+        .expect("failed to spawn isanager");
+    assert!(status.success());
+}
+
+/// DECISIONS.md D20: `LOG_LEVEL` and `.env` no longer change the level.
+#[test]
+fn log_level_env_and_dotenv_are_ignored() {
+    let mut isa = isanager();
+    std::fs::write(isa.config_dir().join(".env"), "LOG_LEVEL=debug\n").unwrap();
+    // Python read `.env` from the working directory.
+    let cwd = isa.get_current_dir().expect("no working dir").to_owned();
+    std::fs::write(cwd.join(".env"), "LOG_LEVEL=debug\n").unwrap();
+    isa.env("LOG_LEVEL", "debug");
+    let (code, _, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(0));
+    assert_eq!(stderr, "");
+}
+
+#[test]
+fn ignored_lines_are_logged_as_warnings() {
+    let mut isa = isanager();
+    isa.write_ini("orphan = 1\n[logging]\nlevel = warning\nnot a setting\n");
+    let (code, _, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(0));
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.len(), 2, "stderr: {stderr}");
+    assert!(
+        lines[0].ends_with(" - WARNING - isanager.ini line 1 ignored"),
+        "{stderr}"
+    );
+    assert!(
+        lines[1].ends_with(" - WARNING - isanager.ini line 4 ignored"),
+        "{stderr}"
+    );
+}
+
+/// Ignored lines are reported whatever the level, since a broken `level`
+/// line is exactly what would hide them (DECISIONS.md D20).
+#[test]
+fn ignored_lines_warn_at_default_level() {
+    let mut isa = isanager();
+    isa.write_ini("[logging]\nlevel debug\n");
+    let (code, _, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(0));
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.len(), 1, "stderr: {stderr}");
+    assert!(has_timestamp(lines[0]), "{stderr}");
+    assert!(
+        lines[0].ends_with(" - isanager - WARNING - isanager.ini line 2 ignored"),
+        "{stderr}"
+    );
+}
+
+/// A config dir that is not a directory is a settings error, not "no file".
+#[test]
+fn config_dir_that_is_a_file_exits_2() {
+    let mut isa = isanager();
+    let file = isa.root.path().join("not-a-dir");
+    std::fs::write(&file, "").unwrap();
+    isa.env("ISANAGER_CONFIG_DIR", &file);
+    let (code, stdout, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(2));
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.starts_with(&format!(
+            "cannot read {}: ",
+            file.join("isanager.ini").display()
+        )),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn unreadable_settings_file_exits_2() {
+    let mut isa = isanager();
+    let ini = isa.config_dir().join("isanager.ini");
+    std::fs::create_dir(&ini).unwrap();
+    let (code, stdout, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(2));
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.starts_with(&format!("cannot read {}: ", ini.display())),
+        "stderr: {stderr}"
+    );
+}
+
+/// DECISIONS.md D1: without `ISANAGER_CONFIG_DIR`, `XDG_CONFIG_HOME` then
+/// `HOME/.config` locate the settings file.
+#[test]
+fn config_dir_falls_back_to_xdg_then_home() {
+    for use_xdg in [true, false] {
+        let mut isa = isanager();
+        isa.env_remove("ISANAGER_CONFIG_DIR");
+        let base = if use_xdg {
+            let xdg = isa.root.path().join("xdg");
+            isa.env("XDG_CONFIG_HOME", &xdg);
+            xdg
+        } else {
+            isa.home_dir().join(".config")
+        };
+        let dir = base.join("isanager");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("isanager.ini"), "[logging]\nlevel = debug\n").unwrap();
+        let (code, _, stderr) = run_status(&mut isa);
+        assert_eq!(code, Some(0), "xdg: {use_xdg}");
+        assert!(
+            stderr.contains(&format!("{} loaded", dir.join("isanager.ini").display())),
+            "xdg: {use_xdg}, stderr: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn missing_config_dir_exits_2() {
+    let mut isa = isanager();
+    isa.env_remove("ISANAGER_CONFIG_DIR").env_remove("HOME");
+    let (code, stdout, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(2));
+    assert_eq!(stdout, "");
+    assert_eq!(
+        stderr,
+        "cannot find the config directory: set ISANAGER_CONFIG_DIR, XDG_CONFIG_HOME or HOME\n"
+    );
 }
