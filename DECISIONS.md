@@ -200,9 +200,10 @@ Exit codes used below are defined in D11.
   - expanded path missing or not a directory: `path not found: <expanded path>`, the same text as the `status` error row (Part 10a)
   - the program cannot be started or its output cannot be read: `cannot run <program>: <OS error>`
 - If reading the output fails part way, the lines collected so far are logged at error first (unless debug already showed them), as for a non zero exit.
+- Attached execution (Part 7b) logs the same three messages. Its output goes straight to the terminal, so the rest of this entry does not apply to it.
 - Output that is not UTF-8 is decoded lossily: invalid bytes become U+FFFD and the run continues.
 - `\n`, `\r\n` and a lone `\r` all end a line, as with Python's universal newlines (parity, listed here because it is easy to miss).
-- **Parts:** 7a, 10a.
+- **Parts:** 7a, 7b, 10a.
 
 ## D23. No stdin for captured execution
 
@@ -214,3 +215,11 @@ Exit codes used below are defined in D11.
   - So the skip is not silent, every output line containing `(data will be lost)?` logs a warning shown whatever the level (like the `isanager.ini` warnings, D20): `docker asked "<question>" and the answer was no: run "<command>" yourself in <path> to answer it`. The service still counts as successful.
   - The detection relies on Compose's wording. If Compose rewords the question, the skip becomes silent again (shown only at debug), never a hang.
 - **Parts:** 7a.
+
+## D24. Ctrl+C while attached
+
+- **Python:** `attach` lets the `KeyboardInterrupt` interrupt its wait for docker. `subprocess.run` then waits 0.25 s more and kills docker with SIGKILL, and `attach` returns success.
+- **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 7b).
+- **Rust:** while attached, SIGINT only sets a flag in isanager. Docker gets the same SIGINT from the terminal, and isanager waits for it to exit by itself, so the shell prompt never comes back while docker is still writing. The run counts as a success whatever docker's exit status. A docker exit status of 130 without Ctrl+C reaching isanager is still a failure, as in Python.
+  - A second Ctrl+C while docker still runs makes isanager exit at once with status 130 and leaves docker alone. It is the way out when docker never got the first SIGINT (for example `kill -INT` on isanager only) or hangs while stopping (added on 2026-11-28 after the Part 7b review, confirmed by the owner).
+- **Parts:** 7b, 9.
