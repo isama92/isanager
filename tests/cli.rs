@@ -761,24 +761,31 @@ fn status_into_a_closed_pipe_is_silent() {
 }
 
 /// Runs `isa` with stdout on a pseudo terminal and returns (exit code,
-/// what the terminal received).
-fn run_on_pty(isa: &mut Isanager) -> (Option<i32>, String) {
+/// what the terminal received, stderr).
+fn run_on_pty(isa: &mut Isanager) -> (Option<i32>, String, String) {
+    use rustix::fs::OFlags;
     use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
     use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
 
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("openpt");
+    // Neither end may become the test process's controlling terminal, and
+    // the master must not leak into the children of parallel tests. std
+    // opens the slave with O_CLOEXEC already.
+    let master =
+        openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).expect("openpt");
     grantpt(&master).expect("grantpt");
     unlockpt(&master).expect("unlockpt");
     let name = ptsname(&master, Vec::new()).expect("ptsname");
     let slave = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
+        .custom_flags(i32::try_from(OFlags::NOCTTY.bits()).expect("O_NOCTTY fits in i32"))
         .open(name.to_str().expect("pty name is not UTF-8"))
         .expect("failed to open the pty slave");
     isa.stdin(Stdio::null())
         .stdout(Stdio::from(slave))
-        .stderr(Stdio::null());
-    let mut child = isa.spawn().expect("failed to spawn isanager");
+        .stderr(Stdio::piped());
+    let child = isa.spawn().expect("failed to spawn isanager");
     // Drop our copy of the slave, so reading ends when the child exits.
     isa.stdout(Stdio::null());
     let mut master = std::fs::File::from(master);
@@ -794,8 +801,14 @@ fn run_on_pty(isa: &mut Isanager) -> (Option<i32>, String) {
             Err(err) => panic!("failed to read the pty: {err}"),
         }
     }
-    let status = child.wait().expect("failed to wait");
-    (status.code(), String::from_utf8_lossy(&output).into_owned())
+    // stderr is small at the default level, so its pipe cannot fill up
+    // while the master is read.
+    let out = child.wait_with_output().expect("failed to wait");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&output).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
 }
 
 /// Part 10d: on a terminal the table is coloured, unless `NO_COLOR` is set
@@ -809,8 +822,8 @@ fn status_colours_only_a_terminal_without_no_color() {
         if let Some(value) = no_color {
             isa.env("NO_COLOR", value);
         }
-        let (code, output) = run_on_pty(&mut isa);
-        assert_eq!(code, Some(0), "NO_COLOR={no_color:?}");
+        let (code, output, stderr) = run_on_pty(&mut isa);
+        assert_eq!(code, Some(0), "NO_COLOR={no_color:?}: {stderr}");
         assert!(output.contains("abc"), "NO_COLOR={no_color:?}: {output:?}");
         assert_eq!(
             output.contains("\x1b[32m"),
