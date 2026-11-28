@@ -58,12 +58,14 @@ where
 
 /// The clap view of the arguments. Each flag has a hidden negated twin; the
 /// two override each other, so the last one on the command line wins and
-/// only the positive field has to be read.
+/// only the positive field has to be read. `args_override_self` lets a flag
+/// be repeated (`-g -g`), which argparse accepts.
 #[derive(Debug, Parser)]
 #[command(
     name = "isanager",
     version,
-    about = "Manage your docker compose services"
+    about = "Manage your docker compose services",
+    args_override_self = true
 )]
 #[allow(clippy::struct_excessive_bools)] // the negated twins are clap plumbing
 struct RawCli {
@@ -72,6 +74,9 @@ struct RawCli {
     command: Command,
 
     /// The services or groups the command will be executed on
+    // argparse treats `-1` as a positional because no option looks like a
+    // number, and integer codes are valid (D5).
+    #[arg(allow_negative_numbers = true)]
     targets: Vec<String>,
 
     /// True if target is a group
@@ -175,6 +180,13 @@ mod tests {
                 ok(Logs, &["x"], F, F, T),
             ),
             (&["up", "--no-group"], ok(Up, &[], F, F, F)),
+            // Repeating a flag is accepted, as in argparse.
+            (&["up", "-g", "-g"], ok(Up, &[], T, F, F)),
+            (&["up", "--group", "--group"], ok(Up, &[], T, F, F)),
+            (&["up", "-a", "--all"], ok(Up, &[], F, T, F)),
+            (&["logs", "x", "-ff"], ok(Logs, &["x"], F, F, T)),
+            (&["up", "--no-group", "--no-group"], ok(Up, &[], F, F, F)),
+            (&["up", "--no-all", "--no-all", "-a"], ok(Up, &[], F, T, F)),
         ]);
     }
 
@@ -183,7 +195,11 @@ mod tests {
         check(&[
             (&["up", "-g", "grp"], ok(Up, &["grp"], T, F, F)),
             (&["-g", "up", "grp"], ok(Up, &["grp"], T, F, F)),
+            // Python rejects targets after a flag that follows targets (D17).
             (&["up", "a", "-g", "b"], ok(Up, &["a", "b"], T, F, F)),
+            // Negative numbers are targets, as in argparse (D5 codes).
+            (&["up", "-1"], ok(Up, &["-1"], F, F, F)),
+            (&["up", "-1.5", "-g"], ok(Up, &["-1.5"], T, F, F)),
             (&["up", "-ga"], ok(Up, &[], T, T, F)),
             (&["up", "--", "-x"], ok(Up, &["-x"], F, F, F)),
             (&["up", "ÀBC"], ok(Up, &["àbc"], F, F, F)),
