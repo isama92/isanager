@@ -2,3 +2,4 @@
 //! Parts 8 to 10).
 
 pub mod compose;
+pub mod logs;
