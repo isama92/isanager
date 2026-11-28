@@ -80,7 +80,7 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 1. Create a branch `part/NN-short-name` (e.g. `part/01-cli-parsing`) from an up to date `main`. One part per branch.
 2. Port the relevant Python tests first, see them fail, then implement.
 3. Run the full quality gate. Only when it passes, tick the part in the `RUST_MIGRATION.md` checklist on the same branch.
-4. Commit, push and open a PR. Then run `/code-review high <PR number> --comment`.
+4. Commit, push and open a PR assigned to the owner (`gh pr create --assignee @me`). Then run `/code-review high <PR number> --comment`.
 5. Fix the findings you agree with. Reply on the PR to the ones you do not agree with, giving the reason. Push again.
 6. Check that CI is green on the PR (`gh pr checks <PR number>`).
 7. Never merge. The owner reviews and merges.
