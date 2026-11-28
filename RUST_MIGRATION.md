@@ -375,7 +375,7 @@ Locally:
 
 Releases:
 
-12. *(you, then agent)* Enable and test the release workflows (written but disabled in Part 12). You add the `RELEASE_PLZ_TOKEN` secret (a PAT or App token, so the release it creates triggers `release.yml`). The agent then uncomments the `push` trigger in `release-plz.yml` and the `release` trigger in `release.yml`, removes `publish = false` from `Cargo.toml` (release-plz only tags publishable crates, `.github/release-plz.toml` still blocks crates.io), updates `CLAUDE.md`, and from then on squash merge titles follow Conventional Commits. Test with a first `v0.1.0` release and check that the tarball and its `.sha256` are attached.
+12. *(you, then agent)* Enable and test the release workflows (written but disabled in Part 12). You add the `RELEASE_PLZ_TOKEN` secret (a PAT or App token, so the release it creates triggers `release.yml`). The agent then uncomments the `push` trigger in `release-plz.yml` and the `release` trigger in `release.yml`, removes `publish = false` from `Cargo.toml` (release-plz only tags publishable crates, `.github/release-plz.toml` still blocks crates.io) and in the same change adds a `[[licenses.exceptions]]` entry for `isanager` with `GPL-3.0-or-later` to `deny.toml` (the crate is then no longer private, so cargo-deny checks its own licence and the required check fails without it; adding it earlier only produces an unused exception warning), updates `CLAUDE.md`, and from then on squash merge titles follow Conventional Commits. Test with a first `v0.1.0` release and check that the tarball and its `.sha256` are attached.
 
 ---
 

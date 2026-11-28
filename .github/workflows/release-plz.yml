@@ -12,6 +12,10 @@ name: Release-plz
 # - remove `publish = false` from Cargo.toml: release-plz only tags
 #   publishable crates. Publishing to crates.io stays off through
 #   .github/release-plz.toml.
+# - in the same change, add a crate scoped exception to deny.toml
+#   ([[licenses.exceptions]] crate = "isanager", allow = ["GPL-3.0-or-later"]):
+#   without `publish = false` the crate is no longer private, cargo-deny checks
+#   its own licence, and the required cargo-deny check fails.
 on:
   workflow_dispatch:
   # push:

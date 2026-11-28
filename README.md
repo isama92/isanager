@@ -60,7 +60,7 @@ services:
 
 - `code` and `group` are matched case insensitively, so `isanager up Gitea` finds `gitea`. Output keeps the text as written.
 - **Use absolute paths.** A relative `path` is resolved against the directory you run isanager from, not against the config directory, so it can point at a different folder each time ([DECISIONS.md](DECISIONS.md) D15).
-- A path can contain `${VAR}`, replaced with the value of the environment variable `VAR`. Variable names use ASCII letters, digits and underscores. A variable that is not set fails that service with `environment variable 'VAR' is required, used in '<path>'`, and the other services still run.
+- A path can contain `${VAR}`, replaced with the value of the environment variable `VAR`. Variable names use ASCII letters, digits and underscores. A variable that is not set fails that service with `environment variable 'VAR' is required, used in '<path>'` (in `status`, an error row `missing env var VAR`), and the other services still run.
 - The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([DECISIONS.md](DECISIONS.md) D21).
 
 ### `isanager.ini`
