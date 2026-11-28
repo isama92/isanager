@@ -193,7 +193,8 @@ fn parse_errors_exit_2() {
     }
 }
 
-/// Until Part 11 a valid command parses and does nothing else.
+/// Until Part 11 a valid command parses, validates and does nothing else.
+/// `ABC` matches the code `abc` (DECISIONS.md D5).
 #[test]
 fn valid_command_exits_0_silently() {
     let mut isa = isanager();
@@ -209,10 +210,12 @@ fn valid_command_exits_0_silently() {
 
 /// Runs `status` and returns (exit code, stdout, stderr).
 fn run_status(isa: &mut Isanager) -> (Option<i32>, String, String) {
-    let out = isa
-        .arg("status")
-        .output()
-        .expect("failed to spawn isanager");
+    run(isa, &["status"])
+}
+
+/// Runs the binary with `args` and returns (exit code, stdout, stderr).
+fn run(isa: &mut Isanager, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = isa.args(args).output().expect("failed to spawn isanager");
     (
         out.status.code(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -443,7 +446,13 @@ fn missing_config_dir_exits_2() {
 /// Asserts that `status` exits 2 with exactly one logged error line that
 /// ends with `message`.
 fn assert_config_error(isa: &mut Isanager, message: &str) {
-    let (code, stdout, stderr) = run_status(isa);
+    assert_logged_error(isa, &["status"], message);
+}
+
+/// Asserts that running `args` exits 2 with exactly one logged error line
+/// that ends with `message`.
+fn assert_logged_error(isa: &mut Isanager, args: &[&str], message: &str) {
+    let (code, stdout, stderr) = run(isa, args);
     assert_eq!(code, Some(2), "stderr: {stderr}");
     assert_eq!(stdout, "");
     let lines: Vec<&str> = stderr.lines().collect();
@@ -534,5 +543,57 @@ fn unreadable_config_exits_2() {
     assert!(
         stderr.contains(&format!(" - ERROR - cannot read {}: ", config.display())),
         "stderr: {stderr}"
+    );
+}
+
+/// Part 4: a validation failure logs the rule's message and exits 2
+/// (DECISIONS.md D11). One row per kind of rule.
+#[test]
+fn validation_errors_exit_2() {
+    let cases: [(&[&str], &str, &str); 6] = [
+        (
+            &["logs", "abc", "-a"],
+            MINIMAL_CONFIG,
+            "Logs only works with a single service",
+        ),
+        (&["up"], MINIMAL_CONFIG, "Target is required"),
+        (
+            &["up", "abc"],
+            "services: []\n",
+            "Config `services` are required",
+        ),
+        (
+            &["status"],
+            "services:\n  - code: abc\n",
+            "Service `path` is required",
+        ),
+        (
+            &["up", "XYZ"],
+            MINIMAL_CONFIG,
+            "Service code 'xyz' does not exist",
+        ),
+        (
+            &["status", "g1", "-g"],
+            MINIMAL_CONFIG,
+            "Service group 'g1' does not exist",
+        ),
+    ];
+    for (args, config, message) in cases {
+        let mut isa = isanager();
+        isa.write_config(config);
+        assert_logged_error(&mut isa, args, message);
+    }
+}
+
+/// A broken `config.yaml` is reported before the arguments are validated,
+/// as in Python, which loads the config before `verify`.
+#[test]
+fn config_errors_come_before_validation() {
+    let mut isa = isanager();
+    let config = isa.config_dir().join("config.yaml");
+    assert_logged_error(
+        &mut isa,
+        &["up", "-f"],
+        &format!("{} not found", config.display()),
     );
 }

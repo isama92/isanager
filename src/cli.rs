@@ -32,6 +32,16 @@ pub struct Cli {
     pub follow: bool,
 }
 
+impl Cli {
+    /// True when `status` runs without targets and without `group`: it then
+    /// lists every service (Python's `lists_all_by_default`). `status -g`
+    /// without targets is not covered and fails validation.
+    #[must_use]
+    pub fn lists_all_by_default(&self) -> bool {
+        self.command == Command::Status && self.targets.is_empty() && !self.group
+    }
+}
+
 /// Parses the process arguments, including the program name.
 ///
 /// Help (`-h`), version (`-V`) and parse errors are returned as a
@@ -246,5 +256,22 @@ mod tests {
             assert!(help.contains(text), "missing {text:?} in:\n{help}");
         }
         assert!(!help.contains("--no-"), "negations not hidden:\n{help}");
+    }
+
+    #[test]
+    fn lists_all_by_default() {
+        let cases: [(&[&str], bool); 7] = [
+            (&["status"], true),
+            (&["status", "-a"], true),
+            (&["status", "-f"], true),
+            (&["status", "-g"], false),
+            (&["status", "abc"], false),
+            (&["status", "g1", "-g"], false),
+            (&["up"], false),
+        ];
+        for (args, expected) in cases {
+            let cli = parse(std::iter::once("isanager").chain(args.iter().copied())).unwrap();
+            assert_eq!(cli.lists_all_by_default(), expected, "args: {args:?}");
+        }
     }
 }

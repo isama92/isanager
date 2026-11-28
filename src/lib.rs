@@ -7,6 +7,7 @@ pub mod cli;
 pub mod config;
 pub mod logging;
 pub mod settings;
+pub mod validate;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -17,13 +18,14 @@ use std::process::ExitCode;
 /// Help and version exit 0, parse errors exit 2 (`DECISIONS.md` D2). The CLI
 /// is parsed before the settings file is read, so help never depends on it
 /// (D3). Settings errors and a missing or malformed `config.yaml` exit 2
-/// (D4). A valid command line does nothing else yet: dispatch arrives with
-/// Part 11.
+/// (D4). A command line that fails validation logs the broken rule and exits
+/// 2 (D11). A valid command line does nothing else yet: dispatch arrives
+/// with Part 11.
 pub fn run<I>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = OsString>,
 {
-    let _cli = match cli::parse(args) {
+    let cli = match cli::parse(args) {
         Ok(cli) => cli,
         Err(err) => {
             // clap prints help and version to stdout and errors to stderr.
@@ -42,7 +44,7 @@ where
     };
     let config_path = settings.config_dir.join(config::CONFIG_FILE);
     log::debug!("loading {}", config_path.display());
-    let _config = match config::load(&settings.config_dir) {
+    let config = match config::load(&settings.config_dir) {
         Ok(config) => config,
         Err(err) => {
             log::error!("{err}");
@@ -50,6 +52,10 @@ where
         }
     };
     log::debug!("{} loaded", config_path.display());
+    if let Err(err) = validate::validate(&cli, &config) {
+        log::error!("{err}");
+        return ExitCode::from(2);
+    }
     ExitCode::SUCCESS
 }
 
