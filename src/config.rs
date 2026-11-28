@@ -1,0 +1,439 @@
+//! `config.yaml` loading and the typed service model (Part 3).
+//!
+//! The file lives in the config dir (`DECISIONS.md` D1). Loading fails
+//! cleanly instead of crashing (D4), scalars become strings and structural
+//! problems are load errors (D5), and `name` defaults to `code` here rather
+//! than during validation (D6). YAML is parsed as YAML 1.2 (D21).
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use thiserror::Error;
+use yaml_rust2::yaml::Hash;
+use yaml_rust2::{ScanError, Yaml, YamlLoader};
+
+/// Name of the services file inside the config dir.
+pub const CONFIG_FILE: &str = "config.yaml";
+
+/// One entry of `services`. `code` and `path` stay optional because
+/// validation (Part 4) reports them as missing with Python's messages.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Service {
+    pub code: Option<String>,
+    pub path: Option<String>,
+    /// Defaults to `code` when absent (D6).
+    pub name: Option<String>,
+    pub group: Option<String>,
+}
+
+/// The loaded `config.yaml`. Only `services` is used, other keys are ignored.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub services: Vec<Service>,
+}
+
+/// Why `config.yaml` could not be loaded. Every case exits 2 (D4, D11).
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("{} not found", path.display())]
+    NotFound { path: PathBuf },
+    #[error("cannot read {}: {source}", path.display())]
+    Unreadable { path: PathBuf, source: io::Error },
+    /// Empty file, several documents, or a top level that is not a mapping.
+    #[error("{} is empty or malformed", path.display())]
+    Malformed { path: PathBuf },
+    #[error("{} is empty or malformed: {source}", path.display())]
+    Syntax { path: PathBuf, source: ScanError },
+    #[error("{}: `services` must be a list", path.display())]
+    ServicesNotList { path: PathBuf },
+    /// `position` is 1 based.
+    #[error("{}: service {position} is not a mapping", path.display())]
+    ServiceNotMapping { path: PathBuf, position: usize },
+    #[error(
+        "{}: service {position} `{field}` must be a string, number or boolean",
+        path.display()
+    )]
+    FieldNotScalar {
+        path: PathBuf,
+        position: usize,
+        field: &'static str,
+    },
+}
+
+/// Parses the content of `config.yaml`. `path` is only used in error
+/// messages, so this stays free of I/O.
+///
+/// # Errors
+///
+/// Any [`ConfigError`] except `NotFound` and `Unreadable`.
+pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
+    let path = || path.to_owned();
+    let documents = YamlLoader::load_from_str(content).map_err(|source| ConfigError::Syntax {
+        path: path(),
+        source,
+    })?;
+    let Some(Yaml::Hash(top)) = documents.first().filter(|_| documents.len() == 1) else {
+        return Err(ConfigError::Malformed { path: path() });
+    };
+    let items = match get(top, "services") {
+        Some(Yaml::Array(items)) => items.as_slice(),
+        None | Some(Yaml::Null) => &[],
+        Some(_) => return Err(ConfigError::ServicesNotList { path: path() }),
+    };
+    let mut services = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let position = index + 1;
+        let Yaml::Hash(item) = item else {
+            return Err(ConfigError::ServiceNotMapping {
+                path: path(),
+                position,
+            });
+        };
+        let field = |field: &'static str| {
+            scalar(get(item, field)).map_err(|()| ConfigError::FieldNotScalar {
+                path: path(),
+                position,
+                field,
+            })
+        };
+        let code = field("code")?;
+        let path = field("path")?;
+        let name = field("name")?.or_else(|| code.clone());
+        let group = field("group")?;
+        services.push(Service {
+            code,
+            path,
+            name,
+            group,
+        });
+    }
+    Ok(Config { services })
+}
+
+/// Looks up a string key in a mapping. `None` only when the key is absent.
+fn get<'a>(hash: &'a Hash, key: &str) -> Option<&'a Yaml> {
+    hash.get(&Yaml::String(key.to_owned()))
+}
+
+/// Converts a field value to text (D5). Absent and `null` are `None`.
+/// Floats, and integers too large for `i64`, keep their source text (D21).
+/// Lists, mappings and values invalid for their tag (`!!int x`) are an error.
+fn scalar(value: Option<&Yaml>) -> Result<Option<String>, ()> {
+    match value {
+        Some(Yaml::String(text) | Yaml::Real(text)) => Ok(Some(text.clone())),
+        Some(Yaml::Integer(number)) => Ok(Some(number.to_string())),
+        Some(Yaml::Boolean(flag)) => Ok(Some(flag.to_string())),
+        None | Some(Yaml::Null) => Ok(None),
+        Some(_) => Err(()),
+    }
+}
+
+/// Reads and parses `config.yaml` from `config_dir`.
+///
+/// # Errors
+///
+/// [`ConfigError::NotFound`] when the file does not exist,
+/// [`ConfigError::Unreadable`] when it cannot be read as UTF-8 text, and the
+/// errors of [`parse`].
+pub fn load(config_dir: &Path) -> Result<Config, ConfigError> {
+    let path = config_dir.join(CONFIG_FILE);
+    let content = match std::fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Err(ConfigError::NotFound { path });
+        }
+        Err(source) => return Err(ConfigError::Unreadable { path, source }),
+    };
+    parse(&content, &path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path() -> PathBuf {
+        PathBuf::from("/cfg/config.yaml")
+    }
+
+    /// A service with every field set from `(code, path, name, group)`.
+    fn srv(code: &str, path: &str, name: &str, group: Option<&str>) -> Service {
+        Service {
+            code: Some(code.to_owned()),
+            path: Some(path.to_owned()),
+            name: Some(name.to_owned()),
+            group: group.map(str::to_owned),
+        }
+    }
+
+    /// Only `code` set, `name` defaulted to it (D6). Python's tests often
+    /// leave out `path`.
+    fn code_only(code: &str, group: Option<&str>) -> Service {
+        Service {
+            code: Some(code.to_owned()),
+            path: None,
+            name: Some(code.to_owned()),
+            group: group.map(str::to_owned),
+        }
+    }
+
+    fn parse_ok(content: &str) -> Vec<Service> {
+        match parse(content, &path()) {
+            Ok(config) => config.services,
+            Err(err) => panic!("content: {content:?}, error: {err}"),
+        }
+    }
+
+    fn parse_err(content: &str) -> String {
+        match parse(content, &path()) {
+            Ok(config) => panic!("content: {content:?}, parsed: {config:?}"),
+            Err(err) => err.to_string(),
+        }
+    }
+
+    /// Config half of Python's `test_config_to_dict` (the argument half is in
+    /// `cli.rs`), one row per Python case, the dict written as YAML.
+    #[test]
+    fn python_test_config_to_dict() {
+        let one = "services:\n  - code: abc\n";
+        let grouped = "services:\n  - code: abc\n    group: abc\n";
+        let three = "services:\n  - {code: abc, group: g1}\n  - {code: def, group: g1}\n  - {code: ghi, group: g2}\n";
+        let three_expected = vec![
+            code_only("abc", Some("g1")),
+            code_only("def", Some("g1")),
+            code_only("ghi", Some("g2")),
+        ];
+        let cases: Vec<(&str, Vec<Service>)> = vec![
+            (one, vec![code_only("abc", None)]),            // 1 up abc
+            (grouped, vec![code_only("abc", Some("abc"))]), // 2 down abc -g
+            (grouped, vec![code_only("abc", Some("abc"))]), // 3 down abc --group
+            (one, vec![code_only("abc", None)]),            // 4 update
+            (one, vec![code_only("abc", None)]),            // 5 update -a
+            (one, vec![code_only("abc", None)]),            // 6 update --all
+            (one, vec![code_only("abc", None)]),            // 7 update -g -a
+            (one, vec![code_only("abc", None)]),            // 8 update abc -g -a
+            (one, vec![code_only("abc", None)]),            // 9 recreate abc
+            (one, vec![code_only("abc", None)]),            // 10 -g -a
+            (one, vec![code_only("abc", None)]),            // 11 -g
+            (one, vec![code_only("abc", None)]),            // 12 -a
+            (one, vec![code_only("abc", None)]),            // 13 (no args)
+            ("{}", vec![]),                                 // 14 up abc, {}
+            ("services: []", vec![]),                       // 15 up abc, services: []
+            (three, three_expected.clone()),                // 16 update abc DEF
+            (three, three_expected),                        // 17 up g1 g2 -g
+            (one, vec![code_only("abc", None)]),            // 18 logs abc
+            (one, vec![code_only("abc", None)]),            // 19 logs abc -f
+            (one, vec![code_only("abc", None)]),            // 20 status
+        ];
+        for (content, expected) in cases {
+            assert_eq!(parse_ok(content), expected, "content: {content:?}");
+        }
+    }
+
+    #[test]
+    fn parses_services() {
+        let none = Service::default();
+        let cases: Vec<(&str, Vec<Service>)> = vec![
+            ("services:", vec![]),
+            ("services: null", vec![]),
+            ("other: 1", vec![]),
+            (
+                "services:\n  - code: a\n    path: /srv/a\n    name: Alpha\n    group: g\n",
+                vec![srv("a", "/srv/a", "Alpha", Some("g"))],
+            ),
+            (
+                "services:\n  - code: a\n    path: '/srv/${HOME}/a'\n",
+                vec![Service {
+                    path: Some("/srv/${HOME}/a".to_owned()),
+                    ..code_only("a", None)
+                }],
+            ),
+            // D5: scalars become strings, floats keep their source text (D21).
+            (
+                "services:\n  - {code: 2024, path: 1.50, name: 7, group: 1}\n",
+                vec![srv("2024", "1.50", "7", Some("1"))],
+            ),
+            (
+                "services:\n  - {code: true, path: false, group: -3}\n",
+                vec![srv("true", "false", "true", Some("-3"))],
+            ),
+            // D21: YAML 1.2, so `yes`/`on` are strings, not booleans.
+            (
+                "services:\n  - {code: yes, group: on}\n",
+                vec![code_only("yes", Some("on"))],
+            ),
+            ("services:\n  - {code: 0o17}\n", vec![code_only("15", None)]),
+            (
+                "services:\n  - {code: 99999999999999999999, path: 1e3}\n",
+                vec![Service {
+                    path: Some("1e3".to_owned()),
+                    ..code_only("99999999999999999999", None)
+                }],
+            ),
+            (
+                "services:\n  - {code: !!str 5}\n",
+                vec![code_only("5", None)],
+            ),
+            (
+                "services:\n  - {code: '0o17'}\n",
+                vec![code_only("0o17", None)],
+            ),
+            // D5: null counts as missing; name only defaults from a code.
+            (
+                "services:\n  - {code: ~, path: null, name: null, group: ~}\n",
+                vec![none.clone()],
+            ),
+            ("services:\n  - {}\n", vec![none.clone()]),
+            (
+                "services:\n  - {path: /p, name: N}\n",
+                vec![Service {
+                    path: Some("/p".to_owned()),
+                    name: Some("N".to_owned()),
+                    ..Service::default()
+                }],
+            ),
+            ("services:\n  - {code: ''}\n", vec![code_only("", None)]),
+            // Unknown keys, including non string ones, are ignored.
+            (
+                "x: [1]\nservices:\n  - {code: a, extra: [1, 2], 3: x}\n",
+                vec![code_only("a", None)],
+            ),
+            // Aliases resolve to the anchored value.
+            (
+                "base: &p /srv/x\nservices:\n  - {code: a, path: *p}\n",
+                vec![Service {
+                    path: Some("/srv/x".to_owned()),
+                    ..code_only("a", None)
+                }],
+            ),
+            // Config order is kept.
+            (
+                "services:\n  - {code: b}\n  - {code: a}\n",
+                vec![code_only("b", None), code_only("a", None)],
+            ),
+        ];
+        for (content, expected) in cases {
+            assert_eq!(parse_ok(content), expected, "content: {content:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_files() {
+        let malformed = "/cfg/config.yaml is empty or malformed";
+        let cases = [
+            ("", malformed),
+            ("   \n# only a comment\n", malformed),
+            ("~", malformed),
+            ("- a\n- b\n", malformed),
+            ("just text", malformed),
+            ("42", malformed),
+            ("a: 1\n---\nb: 2\n", malformed),
+            ("services: 1", "/cfg/config.yaml: `services` must be a list"),
+            (
+                "services: {code: a}",
+                "/cfg/config.yaml: `services` must be a list",
+            ),
+            (
+                "services:\n  - {code: a}\n  - b\n",
+                "/cfg/config.yaml: service 2 is not a mapping",
+            ),
+            (
+                "services:\n  - [a]\n",
+                "/cfg/config.yaml: service 1 is not a mapping",
+            ),
+            (
+                "services:\n  - null\n",
+                "/cfg/config.yaml: service 1 is not a mapping",
+            ),
+            (
+                "services:\n  - {code: [a]}\n",
+                "/cfg/config.yaml: service 1 `code` must be a string, number or boolean",
+            ),
+            (
+                "services:\n  - {code: a, path: {x: 1}}\n",
+                "/cfg/config.yaml: service 1 `path` must be a string, number or boolean",
+            ),
+            (
+                "services:\n  - {code: a}\n  - {code: b, name: []}\n",
+                "/cfg/config.yaml: service 2 `name` must be a string, number or boolean",
+            ),
+            (
+                "services:\n  - {code: !!int x}\n",
+                "/cfg/config.yaml: service 1 `code` must be a string, number or boolean",
+            ),
+            (
+                "services: !!int x",
+                "/cfg/config.yaml: `services` must be a list",
+            ),
+            (
+                "services:\n  - {code: a, group: [g]}\n",
+                "/cfg/config.yaml: service 1 `group` must be a string, number or boolean",
+            ),
+        ];
+        for (content, expected) in cases {
+            assert_eq!(parse_err(content), expected, "content: {content:?}");
+        }
+    }
+
+    /// D4: a syntax error and a duplicate key (D21) report the parser's
+    /// message with its position.
+    #[test]
+    fn syntax_errors_carry_the_position() {
+        let cases = [
+            ("services: [a\n", "line"),
+            (
+                "services:\n  - code: a\n    code: b\n",
+                "duplicated key in mapping",
+            ),
+        ];
+        for (content, fragment) in cases {
+            let err = parse_err(content);
+            assert!(
+                err.starts_with("/cfg/config.yaml is empty or malformed: "),
+                "{err}"
+            );
+            assert!(err.contains(fragment), "{err}");
+            assert!(err.contains(" line "), "{err}");
+        }
+    }
+
+    #[test]
+    fn load_reads_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            "services:\n  - {code: a, path: /srv/a}\n",
+        )
+        .unwrap();
+        let config = load(dir.path()).unwrap();
+        assert_eq!(config.services, vec![srv("a", "/srv/a", "a", None)]);
+    }
+
+    #[test]
+    fn load_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CONFIG_FILE);
+
+        let err = load(dir.path()).unwrap_err();
+        assert_eq!(err.to_string(), format!("{} not found", path.display()));
+
+        std::fs::write(&path, b"services: \xff\n").unwrap();
+        let err = load(dir.path()).unwrap_err();
+        assert!(matches!(err, ConfigError::Unreadable { .. }), "{err}");
+
+        std::fs::write(&path, "").unwrap();
+        let err = load(dir.path()).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("{} is empty or malformed", path.display())
+        );
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let err = load(dir.path()).unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with(&format!("cannot read {}: ", path.display())),
+            "{err}"
+        );
+    }
+}

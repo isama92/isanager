@@ -4,6 +4,7 @@
 //! forwards the process arguments and returns the exit code.
 
 pub mod cli;
+pub mod config;
 pub mod logging;
 pub mod settings;
 
@@ -15,8 +16,9 @@ use std::process::ExitCode;
 ///
 /// Help and version exit 0, parse errors exit 2 (`DECISIONS.md` D2). The CLI
 /// is parsed before the settings file is read, so help never depends on it
-/// (D3). Settings errors exit 2. A valid command line does nothing else yet:
-/// dispatch arrives with Part 11.
+/// (D3). Settings errors and a missing or malformed `config.yaml` exit 2
+/// (D4). A valid command line does nothing else yet: dispatch arrives with
+/// Part 11.
 pub fn run<I>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = OsString>,
@@ -30,7 +32,7 @@ where
             return ExitCode::from(u8::try_from(err.exit_code()).unwrap_or(2));
         }
     };
-    let _settings = match start(|name| std::env::var_os(name)) {
+    let settings = match start(|name| std::env::var_os(name)) {
         Ok(settings) => settings,
         Err(err) => {
             // No logger yet: the level is unknown. Write errors are ignored.
@@ -38,6 +40,17 @@ where
             return ExitCode::from(2);
         }
     };
+    let _config = match config::load(&settings.config_dir) {
+        Ok(config) => config,
+        Err(err) => {
+            log::error!("{err}");
+            return ExitCode::from(2);
+        }
+    };
+    log::debug!(
+        "{} loaded",
+        settings.config_dir.join(config::CONFIG_FILE).display()
+    );
     ExitCode::SUCCESS
 }
 

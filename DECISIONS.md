@@ -32,6 +32,10 @@ Exit codes used below are defined in D11.
 - **Python:** logs `config.yaml not found` or `config.yaml is empty or malformed` (top level not a mapping), then crashes with `AttributeError`. A YAML syntax error crashes even earlier with a `yaml.YAMLError` traceback, because parsing is not wrapped in a `try`.
 - **Choice:** fix.
 - **Rust:** logs the same messages including the resolved path and exits 2. A YAML syntax error logs `config.yaml is empty or malformed` with the parser's message and location, and also exits 2.
+  - Messages: `<path> not found`, `<path> is empty or malformed` and `<path> is empty or malformed: <parser message>`, where `<path>` is the full path ending in `config.yaml`.
+  - A file with several YAML documents (`---`) is malformed (PyYAML's `safe_load` also rejects it, with a traceback).
+  - A file that exists but cannot be read (a directory, no permission, not UTF-8) logs `cannot read <path>: <reason>` and exits 2, like `isanager.ini` (D20).
+  - Added while implementing Part 3.
 - **Parts:** 3, 11.
 
 ## D5. String normalisation and case sensitivity
@@ -42,7 +46,8 @@ Exit codes used below are defined in D11.
   - `code`, `path`, `name` and `group` that are integers, floats or booleans are converted to strings at load time.
   - `code` and `group` are compared with targets case insensitively. The original text is kept for display.
   - A service that is not a mapping, or a `code`, `path`, `name` or `group` that is a list or mapping, is a load error naming the service position. Exit 2.
-  - YAML `null` counts as missing, so validation rules 8 and 9 still apply as in Python.
+  - YAML `null` counts as missing, so validation rules 8 and 9 still apply as in Python. `services` missing or `null` is an empty list, as in Python.
+  - Error messages (added in Part 3): ``<path>: `services` must be a list``, `<path>: service <n> is not a mapping` and ``<path>: service <n> `<field>` must be a string, number or boolean``, with `<n>` counted from 1.
 - **Parts:** 3, 4, 5.
 
 ## D6. Pure validation
@@ -170,3 +175,16 @@ Exit codes used below are defined in D11.
   - `${VAR}` expansion (Part 6) and the `docker` child environment (Part 7) only see the real process environment.
 - **Why:** in practice `.env` only held `LOG_LEVEL`. A settings file in the config dir is explicit, and it avoids building an environment overlay to make up for `std::env::set_var` being `unsafe` in Rust 2024.
 - **Parts:** 0, 2, 6, 7, 12.
+
+## D21. YAML 1.2 instead of YAML 1.1
+
+- **Python:** PyYAML's `safe_load` implements YAML 1.1. `yes`, `no`, `on` and `off` are booleans, a duplicate key keeps the last value, and merge keys (`<<: *anchor`) are supported. Through D5 a boolean would render as `True`/`False`.
+- **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 3).
+- **Rust:** `config.yaml` is parsed with `yaml-rust2`, which implements YAML 1.2:
+  - `yes`, `no`, `on` and `off` are plain strings. Only `true` and `false` are booleans, and they become the strings `true` and `false` (D5).
+  - Integers become their decimal text (`0o17` becomes `15`, while `017` is the integer 17). Floats, and integers too large for 64 bits, keep their source text (`1.50` stays `1.50`).
+  - A duplicate key in a mapping is a syntax error (exit 2, D4) instead of keeping the last value.
+  - Merge keys are not supported: `<<` is an ordinary key, which isanager ignores.
+  - A value that does not match an explicit tag (`code: !!int x`) is a load error like a list or mapping (D5).
+- **Why:** no maintained Rust YAML parser implements YAML 1.1 (`serde_yaml` is deprecated and archived by its author, and `serde_yml` has advisory RUSTSEC-2025-0068). `yaml-rust2` is pure Rust and maintained, and its untyped tree lets isanager report which service is broken (D5). The differences only touch unusual configs, and each one now fails loudly or keeps the text as written.
+- **Parts:** 3.
