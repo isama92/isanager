@@ -10,6 +10,7 @@ Exit codes used below are defined in D11.
 - **Choice:** fix.
 - **Rust:** `config.yaml` and `isanager.ini` (D20) are read from one config directory: `$ISANAGER_CONFIG_DIR` if set and non empty, otherwise `$XDG_CONFIG_HOME/isanager` if it is non empty and absolute (as the XDG spec requires), otherwise `$HOME/.config/isanager`. There is no CWD fallback. If none of the three applies, isanager prints `cannot find the config directory: set ISANAGER_CONFIG_DIR, XDG_CONFIG_HOME or HOME` to stderr and exits 2 (added in Part 2).
 - **Why:** the binary can run from any directory without a wrapper, and a stray `config.yaml` in the current directory is never picked up by accident. Tests point `ISANAGER_CONFIG_DIR` at a temporary directory.
+- **Later:** the service list can live elsewhere through `[services] config_file` in `isanager.ini` (D29). `isanager.ini` itself always stays in the config dir.
 - **Parts:** 0, 2, 3, 12.
 
 ## D2. `-h` behaviour
@@ -32,7 +33,7 @@ Exit codes used below are defined in D11.
 - **Python:** logs `config.yaml not found` or `config.yaml is empty or malformed` (top level not a mapping), then crashes with `AttributeError`. A YAML syntax error crashes even earlier with a `yaml.YAMLError` traceback, because parsing is not wrapped in a `try`.
 - **Choice:** fix.
 - **Rust:** logs the same messages including the resolved path and exits 2. A YAML syntax error logs `config.yaml is empty or malformed` with the parser's message and location, and also exits 2.
-  - Messages: `<path> not found`, `<path> is empty or malformed` and `<path> is empty or malformed: <parser message>`, where `<path>` is the full path ending in `config.yaml`.
+  - Messages: `<path> not found`, `<path> is empty or malformed` and `<path> is empty or malformed: <parser message>`, where `<path>` is the full path of the service list: `config.yaml` in the config dir, or `[services] config_file` (D29).
   - A file with several YAML documents (`---`) is malformed (PyYAML's `safe_load` also rejects it, with a traceback).
   - A file that exists but cannot be read (a directory, no permission, not UTF-8) logs `cannot read <path>: <reason>` and exits 2, like `isanager.ini` (D20).
   - Added while implementing Part 3.
@@ -131,7 +132,7 @@ Exit codes used below are defined in D11.
 - **Choice:** fix (first deferred, fixed on 2026-11-29 after the migration, confirmed by the owner).
 - **Rust:** with D1 the config lives in the config dir, so there is no folder a relative path naturally belongs to. A new optional setting gives it one:
   - `isanager.ini`, section `[services]`, key `base_dir`. Its value is expanded like a service path (`${VAR}` and `$VAR`, D28) and must then be absolute. An empty value means not set. A relative value prints `invalid base_dir '<value>' in <path to isanager.ini>: must be an absolute path` and a variable that is not set prints `<the D22 missing variable text> in <path to isanager.ini>`. Both exit 2. The folder itself is not checked at startup: a missing one shows as `path not found` per service.
-  - A service `path` is expanded first (`${VAR}`, `$VAR`). An absolute result is used as it is. A relative result is joined to `base_dir` when it is set, and otherwise starts from the directory isanager is run from, as before.
+  - A service `path` is expanded first (`${VAR}`, `$VAR`). An absolute result is used as it is. A relative result is joined to `base_dir` when it is set, and otherwise starts from the directory isanager is run from, as before. (Since D29, a `config_file` set in `isanager.ini` provides `base_dir` when it is not set: its folder.)
   - A path that is empty, as written or after expansion (`path: ''`, or `$VAR` set to an empty value), is always `path not found`, never `base_dir` itself.
   - The same rules apply to `up`, `down`, `update`, `recreate`, `logs` and `status`.
 - **Why:** the owner keeps every service in one folder. `base_dir` lets `config.yaml` use short relative paths that mean the same thing wherever isanager is run, while absolute paths and the previous behaviour keep working.
@@ -276,3 +277,16 @@ Exit codes used below are defined in D11.
   - When the resolved folder does not exist or is not a directory, the error line keeps its text (`path not found: <path>`, D22) and a debug line adds `path not found: '<path as written>' resolved to <absolute path>`, followed by ` (relative to base_dir <dir>)` or ` (relative to the current directory <dir>)` for a relative path. A path that expands to nothing logs `path not found: '<path as written>' expands to an empty path` instead. In `status` it is prefixed with `[<name>]`, like the other per service debug lines.
 - **Why:** `$VAR` is how most people write variables, and a wrong path is much easier to spot when the log shows exactly where isanager looked and why.
 - **Parts:** 6, 7, 10a.
+
+## D29. Service list outside the config dir
+
+- **Python:** `config.yaml` is read from the current working directory (D1).
+- **Choice:** fix (added on 2026-11-29 after the migration, confirmed by the owner).
+- **Rust:**
+  - `isanager.ini`, section `[services]`, key `config_file`: the full path of the service list, with any file name. It is expanded like a service path (`${VAR}` and `$VAR`, D28) and must then be absolute. An empty value means not set. A relative value prints `invalid config_file '<value>' in <path to isanager.ini>: must be an absolute path`, and a variable that is not set prints `<the D22 missing variable text> in <path to isanager.ini>`. Both exit 2. Without the key, the service list is `config.yaml` in the config dir, as before.
+  - A `config_file` that does not exist or cannot be read gives the D4 messages with its path, and exits 2.
+  - Where a relative service path starts: `base_dir` when it is set (D15), otherwise the folder holding a `config_file` set in `isanager.ini`, otherwise the current directory. Absolute paths are used as they are.
+  - At debug, `config_file: <path>` is logged when it is set, and `base_dir: <dir>` gets ` (folder of config_file)` when it comes from `config_file`. The per service D28 line says `relative to base_dir <dir>` in both cases.
+  - The folder is the parent of the path as written, symlinks are not followed. A `config_file` that is a symlink into another folder therefore anchors relative paths next to the symlink.
+- **Why:** the owner keeps the service list in the repo that holds the services, so a new service and its isanager entry are committed together. Starting relative paths next to that file makes the entries short and lets the repo be cloned anywhere.
+- **Parts:** 2, 3.

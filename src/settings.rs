@@ -1,6 +1,7 @@
 //! Config directory (`docs/decisions.md` D1) and the `isanager.ini` settings file
 //! (D20), which replaces Python's `.env` and `LOG_LEVEL`, and holds the base
-//! directory of relative service paths (D15).
+//! directory of relative service paths (D15) and the location of the service
+//! list (D29).
 //!
 //! Everything here is pure or takes an injected env lookup, so it is tested
 //! without touching the process environment.
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use log::LevelFilter;
 use thiserror::Error;
 
+use crate::config::CONFIG_FILE;
 use crate::expand::{ExpandError, expand};
 
 /// Name of the settings file inside the config dir.
@@ -30,10 +32,17 @@ pub enum SettingsError {
         path.display()
     )]
     InvalidLogLevel { path: PathBuf, value: String },
-    #[error("invalid base_dir '{value}' in {}: must be an absolute path", path.display())]
-    InvalidBaseDir { path: PathBuf, value: String },
+    /// A path setting (`base_dir`, `config_file`) that is not absolute once
+    /// expanded.
+    #[error("invalid {key} '{value}' in {}: must be an absolute path", path.display())]
+    InvalidPath {
+        key: &'static str,
+        path: PathBuf,
+        value: String,
+    },
+    /// A variable in a path setting that is not set.
     #[error("{source} in {}", path.display())]
-    BaseDirVar { path: PathBuf, source: ExpandError },
+    PathVar { path: PathBuf, source: ExpandError },
 }
 
 /// Resolves the config dir: `$ISANAGER_CONFIG_DIR` if non empty, else
@@ -80,6 +89,8 @@ pub struct IniValues {
     pub log_level: Option<String>,
     /// `[services] base_dir`, as written.
     pub base_dir: Option<String>,
+    /// `[services] config_file`, as written.
+    pub config_file: Option<String>,
     pub ignored: Vec<IgnoredLine>,
 }
 
@@ -110,6 +121,8 @@ pub fn parse_ini(content: &str) -> IniValues {
                     values.log_level = value;
                 } else if section == "services" && key.eq_ignore_ascii_case("base_dir") {
                     values.base_dir = value;
+                } else if section == "services" && key.eq_ignore_ascii_case("config_file") {
+                    values.config_file = value;
                 }
             }
             _ => values.ignored.push(IgnoredLine { line: index + 1 }),
@@ -137,22 +150,32 @@ pub struct Settings {
     pub log_level: LevelFilter,
     /// Path of the settings file when it exists.
     pub loaded_from: Option<PathBuf>,
-    /// Where relative service paths start (`[services] base_dir`, D15).
-    /// `None`: they start from the current directory.
+    /// The service list: `[services] config_file`, or `config.yaml` in the
+    /// config dir (D29).
+    pub config_file: PathBuf,
+    /// Whether `config_file` came from `isanager.ini`.
+    pub config_file_set: bool,
+    /// Where relative service paths start: `[services] base_dir`, otherwise
+    /// the folder of a `config_file` from `isanager.ini` (D15, D29). `None`:
+    /// they start from the current directory.
     pub base_dir: Option<PathBuf>,
+    /// Whether `base_dir` is the folder of `config_file`.
+    pub base_dir_derived: bool,
     pub ignored: Vec<IgnoredLine>,
 }
 
 /// Loads `isanager.ini` from `config_dir`. A missing file means defaults
-/// (level `error`, no base dir). `base_dir` is expanded like a service path
-/// with `lookup`, and an empty value means no base dir.
+/// (level `error`, `config.yaml` in `config_dir`, no base dir). `base_dir`
+/// and `config_file` are expanded like a service path with `lookup`, and an
+/// empty value means not set. Without `base_dir`, relative service paths
+/// start from the folder of a `config_file` set here (D29).
 ///
 /// # Errors
 ///
 /// [`SettingsError::Unreadable`] when the file exists but cannot be read as
 /// UTF-8 text, [`SettingsError::InvalidLogLevel`] for an unknown level,
-/// [`SettingsError::BaseDirVar`] for a variable that is not set and
-/// [`SettingsError::InvalidBaseDir`] when the expanded `base_dir` is not
+/// [`SettingsError::PathVar`] for a variable that is not set and
+/// [`SettingsError::InvalidPath`] when an expanded path setting is not
 /// absolute.
 pub fn load<F>(config_dir: &Path, lookup: F) -> Result<Settings, SettingsError>
 where
@@ -172,26 +195,51 @@ where
             value,
         })?,
     };
-    let base_dir = match values.base_dir.filter(|value| !value.is_empty()) {
-        None => None,
-        Some(value) => {
-            let dir = expand(&value, lookup).map_err(|source| SettingsError::BaseDirVar {
-                path: path.clone(),
-                source,
-            })?;
-            if !dir.is_absolute() {
-                return Err(SettingsError::InvalidBaseDir { path, value });
-            }
-            Some(dir)
-        }
-    };
+    let base_dir = absolute_setting("base_dir", values.base_dir, &path, &lookup)?;
+    let config_file = absolute_setting("config_file", values.config_file, &path, &lookup)?;
+    let derived = config_file
+        .as_deref()
+        .and_then(Path::parent)
+        .filter(|_| base_dir.is_none())
+        .map(Path::to_owned);
     Ok(Settings {
         config_dir: config_dir.to_owned(),
         log_level,
         loaded_from: content.map(|_| path),
-        base_dir,
+        config_file_set: config_file.is_some(),
+        config_file: config_file.unwrap_or_else(|| config_dir.join(CONFIG_FILE)),
+        base_dir_derived: derived.is_some(),
+        base_dir: base_dir.or(derived),
         ignored: values.ignored,
     })
+}
+
+/// Expands the path setting `key` (`value` as written in the settings file
+/// at `path`) with `lookup`. An empty or missing value is `None`.
+fn absolute_setting<F>(
+    key: &'static str,
+    value: Option<String>,
+    path: &Path,
+    lookup: &F,
+) -> Result<Option<PathBuf>, SettingsError>
+where
+    F: Fn(&str) -> Option<OsString>,
+{
+    let Some(value) = value.filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let expanded = expand(&value, lookup).map_err(|source| SettingsError::PathVar {
+        path: path.to_owned(),
+        source,
+    })?;
+    if !expanded.is_absolute() {
+        return Err(SettingsError::InvalidPath {
+            key,
+            path: path.to_owned(),
+            value,
+        });
+    }
+    Ok(Some(expanded))
 }
 
 #[cfg(test)]
@@ -377,6 +425,102 @@ mod tests {
     }
 
     #[test]
+    fn ini_config_file() {
+        let cases: &[(&str, Option<&str>)] = &[
+            (
+                "[services]\nconfig_file = /repo/isanager.yaml\n",
+                Some("/repo/isanager.yaml"),
+            ),
+            ("[SERVICES]\nConfig_File=/a.yaml\n", Some("/a.yaml")),
+            ("[services]\nconfig_file =\n", Some("")),
+            ("[logging]\nconfig_file = /a.yaml\n", None),
+        ];
+        for (content, expected) in cases {
+            let values = parse_ini(content);
+            assert_eq!(
+                values.config_file.as_deref(),
+                *expected,
+                "content: {content:?}"
+            );
+        }
+    }
+
+    /// `config_file` value, env, and the expected file or error message
+    /// (where `{ini}` stands for the settings file path), D29.
+    #[test]
+    fn load_config_file() {
+        let cases: &[BaseDirCase] = &[
+            ("/repo/isanager.yaml", &[], Ok(Some("/repo/isanager.yaml"))),
+            ("${REPO}/i.yaml", &[("REPO", "/r")], Ok(Some("/r/i.yaml"))),
+            ("$REPO/i.yaml", &[("REPO", "/r")], Ok(Some("/r/i.yaml"))),
+            ("", &[], Ok(None)),
+            (
+                "isanager.yaml",
+                &[],
+                Err("invalid config_file 'isanager.yaml' in {ini}: must be an absolute path"),
+            ),
+            (
+                "$NOPE/i.yaml",
+                &[],
+                Err("environment variable 'NOPE' is required, used in '$NOPE/i.yaml' in {ini}"),
+            ),
+        ];
+        for (index, (value, env, expected)) in cases.iter().enumerate() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(SETTINGS_FILE);
+            std::fs::write(&path, format!("[services]\nconfig_file = {value}\n")).unwrap();
+            let got = load(dir.path(), lookup(env))
+                .map(|settings| settings.config_file_set.then_some(settings.config_file))
+                .map_err(|err| err.to_string());
+            let expected = expected
+                .map(|file| file.map(PathBuf::from))
+                .map_err(|message| message.replace("{ini}", &path.display().to_string()));
+            assert_eq!(got, expected, "row {}: {value:?}", index + 1);
+        }
+    }
+
+    /// The four combinations of `base_dir` and `config_file` (D29): where
+    /// the service list is read from, where relative paths start, and
+    /// whether that start was taken from `config_file`.
+    #[test]
+    fn config_file_and_base_dir() {
+        let rows: &[(&str, Option<&str>, Option<&str>, bool)] = &[
+            ("", None, None, false),
+            ("base_dir = /base\n", None, Some("/base"), false),
+            (
+                "config_file = /repo/i.yaml\n",
+                Some("/repo/i.yaml"),
+                Some("/repo"),
+                true,
+            ),
+            (
+                "base_dir = /base\nconfig_file = /repo/i.yaml\n",
+                Some("/repo/i.yaml"),
+                Some("/base"),
+                false,
+            ),
+        ];
+        for (index, (keys, file, base, derived)) in rows.iter().enumerate() {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(
+                dir.path().join(SETTINGS_FILE),
+                format!("[services]\n{keys}"),
+            )
+            .unwrap();
+            let settings = load(dir.path(), no_env).unwrap();
+            let file = file.map_or_else(|| dir.path().join(CONFIG_FILE), PathBuf::from);
+            assert_eq!(settings.config_file, file, "row {}", index + 1);
+            assert_eq!(
+                settings.base_dir,
+                base.map(PathBuf::from),
+                "row {}",
+                index + 1
+            );
+            assert_eq!(settings.base_dir_derived, *derived, "row {}", index + 1);
+        }
+    }
+
+    #[test]
     fn load_without_base_dir() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(load(dir.path(), no_env).unwrap().base_dir, None);
@@ -413,6 +557,8 @@ mod tests {
         assert_eq!(settings.config_dir, dir.path());
         assert_eq!(settings.log_level, LevelFilter::Error);
         assert_eq!(settings.loaded_from, None);
+        assert_eq!(settings.config_file, dir.path().join(CONFIG_FILE));
+        assert!(!settings.config_file_set);
         assert_eq!(settings.ignored, Vec::new());
     }
 

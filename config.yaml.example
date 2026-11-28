@@ -10,8 +10,9 @@
 #
 # ${VAR} and $VAR are replaced with the environment variable VAR, which must
 # be set. An absolute path is used as it is. A relative path starts from
-# base_dir in isanager.ini, or from the directory isanager is run from when
-# base_dir is not set (docs/decisions.md D15).
+# base_dir in isanager.ini, otherwise from the folder of config_file when
+# isanager.ini sets it, otherwise from the directory isanager is run from
+# (docs/decisions.md D15, D29).
 services:
   - code: service_code
     path: '/srv/docker/service_code'

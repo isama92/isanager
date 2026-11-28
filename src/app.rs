@@ -48,9 +48,9 @@ where
             return ExitCode::from(2);
         }
     };
-    let config_path = settings.config_dir.join(config::CONFIG_FILE);
+    let config_path = &settings.config_file;
     log::debug!("loading {}", config_path.display());
-    let config = match config::load(&settings.config_dir) {
+    let config = match config::load(config_path) {
         Ok(config) => config,
         Err(err) => {
             log::error!("{err}");
@@ -95,8 +95,16 @@ where
     if let Some(path) = &settings.loaded_from {
         log::debug!("{} loaded", path.display());
     }
+    if settings.config_file_set {
+        log::debug!("config_file: {}", settings.config_file.display());
+    }
     if let Some(dir) = &settings.base_dir {
-        log::debug!("base_dir: {}", dir.display());
+        let from = if settings.base_dir_derived {
+            " (folder of config_file)"
+        } else {
+            ""
+        };
+        log::debug!("base_dir: {}{from}", dir.display());
     }
     Ok(settings)
 }
