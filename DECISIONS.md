@@ -199,6 +199,7 @@ Exit codes used below are defined in D11.
   - missing env var: the Part 6 text, `environment variable '<NAME>' is required, used in '<path>'`
   - expanded path missing or not a directory: `path not found: <expanded path>`, the same text as the `status` error row (Part 10a)
   - the program cannot be started or its output cannot be read: `cannot run <program>: <OS error>`
+- If reading the output fails part way, the lines collected so far are logged at error first (unless debug already showed them), as for a non zero exit.
 - Output that is not UTF-8 is decoded lossily: invalid bytes become U+FFFD and the run continues.
 - `\n`, `\r\n` and a lone `\r` all end a line, as with Python's universal newlines (parity, listed here because it is easy to miss).
 - **Parts:** 7a, 10a.

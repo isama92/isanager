@@ -34,6 +34,12 @@ impl Response {
         Self::new(&[], Err(kind))
     }
 
+    /// Some lines arrived, then reading the output failed.
+    #[must_use]
+    pub fn read_error(lines: &[&str], kind: io::ErrorKind) -> Self {
+        Self::new(lines, Err(kind))
+    }
+
     fn new(lines: &[&str], result: Result<bool, io::ErrorKind>) -> Self {
         let lines = lines.iter().map(|line| (*line).to_owned()).collect();
         Self { lines, result }

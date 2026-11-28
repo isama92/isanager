@@ -98,26 +98,31 @@ where
     };
     let mut output = Vec::new();
     let result = runner.merged(&cwd, argv, &mut |raw| {
-        let line = raw.trim_end();
+        let line = raw.trim_end_matches(is_python_space);
         if !line.is_empty() {
             log(Level::Debug, line);
             output.push(line.to_owned());
         }
     });
-    match result {
-        Ok(true) => true,
-        Ok(false) => {
-            if !debug_enabled && !output.is_empty() {
-                log(Level::Error, &output.join("\n"));
-            }
-            false
-        }
-        Err(err) => {
-            let program = argv.first().copied().unwrap_or_default();
-            log(Level::Error, &format!("cannot run {program}: {err}"));
-            false
-        }
+    if result.as_ref().is_ok_and(|ok| *ok) {
+        return true;
     }
+    // Failed, or the output could not be read to the end: show what was
+    // collected, unless debug already showed it line by line.
+    if !debug_enabled && !output.is_empty() {
+        log(Level::Error, &output.join("\n"));
+    }
+    if let Err(err) = result {
+        let program = argv.first().copied().unwrap_or_default();
+        log(Level::Error, &format!("cannot run {program}: {err}"));
+    }
+    false
+}
+
+/// Whitespace as Python's `str.rstrip()` sees it: Unicode `White_Space`
+/// plus the ASCII separators U+001C to U+001F.
+fn is_python_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
 #[cfg(test)]
@@ -166,6 +171,13 @@ mod tests {
             (&["", " ", "\t", "a"], &["a"]),
             (&["  indented"], &["  indented"]),
             (&["a b  c "], &["a b  c"]),
+            // Python's rstrip() also strips U+001C to U+001F and U+0085.
+            (
+                &["a\u{1f}", "\u{1c}\u{1d}\u{1e}", "b\u{85}\u{a0}"],
+                &["a", "b"],
+            ),
+            // Not whitespace for Python either.
+            (&["a\u{200b}"], &["a\u{200b}"]),
         ];
         for (index, (raw, kept)) in rows.iter().enumerate() {
             let runner = FakeRunner::new([Response::ok(raw)]);
@@ -198,6 +210,34 @@ mod tests {
             // Failure without output: nothing to dump.
             (Response::failed(&[]), false, false, vec![]),
             (Response::failed(&["  ", ""]), false, false, vec![]),
+            // Reading failed part way: what arrived is dumped, then the cause.
+            (
+                Response::read_error(ab, io::ErrorKind::BrokenPipe),
+                false,
+                false,
+                [
+                    debug(&["a", "b"]),
+                    error("a\nb"),
+                    error(&format!(
+                        "cannot run docker: {}",
+                        io::Error::from(io::ErrorKind::BrokenPipe)
+                    )),
+                ]
+                .concat(),
+            ),
+            (
+                Response::read_error(ab, io::ErrorKind::BrokenPipe),
+                true,
+                false,
+                [
+                    debug(&["a", "b"]),
+                    error(&format!(
+                        "cannot run docker: {}",
+                        io::Error::from(io::ErrorKind::BrokenPipe)
+                    )),
+                ]
+                .concat(),
+            ),
         ];
         for (index, (response, debug_enabled, want_ok, want_logged)) in rows.iter().enumerate() {
             let runner = FakeRunner::new([response.clone()]);
