@@ -43,7 +43,8 @@ impl Runner for SystemRunner {
 
     fn attached(&self, cwd: &Path, argv: &[&str]) -> io::Result<bool> {
         let (program, rest) = split_argv(argv)?;
-        let interrupted = sigint_flag()?;
+        let interrupted = sigint_flag()
+            .map_err(|err| io::Error::new(err.kind(), format!("cannot handle Ctrl+C: {err}")))?;
         interrupted.store(false, Ordering::SeqCst);
         // stdin, stdout and stderr are inherited: docker writes straight to
         // the terminal, with its colours, and `-f` keeps following.
@@ -68,6 +69,12 @@ fn split_argv<'a>(argv: &'a [&'a str]) -> io::Result<(&'a str, &'a [&'a str])> {
 /// signal, is reset to the default in the child on `exec`, so docker still
 /// stops on Ctrl+C.
 ///
+/// A second SIGINT while the flag is set exits isanager at once with 130,
+/// the usual code for death by SIGINT. It is the way out when docker never
+/// got the first one or hangs while stopping. The conditional exit is
+/// registered first because signal-hook runs actions in registration order:
+/// the first SIGINT finds the flag clear and only sets it.
+///
 /// The handler stays installed for the rest of the process. That is fine:
 /// `logs` attaches once, as the last thing the run does (Part 9).
 fn sigint_flag() -> io::Result<&'static Arc<AtomicBool>> {
@@ -76,9 +83,14 @@ fn sigint_flag() -> io::Result<&'static Arc<AtomicBool>> {
         return Ok(flag);
     }
     let flag = Arc::new(AtomicBool::new(false));
-    signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&flag))?;
+    let sigint = signal_hook::consts::SIGINT;
+    signal_hook::flag::register_conditional_shutdown(sigint, SIGINT_EXIT, Arc::clone(&flag))?;
+    signal_hook::flag::register(sigint, Arc::clone(&flag))?;
     Ok(FLAG.get_or_init(|| flag))
 }
+
+/// Exit status after a second Ctrl+C while attached: 128 + SIGINT.
+const SIGINT_EXIT: i32 = 130;
 
 /// Reads `reader` to the end, calling `on_line` with every line as soon as
 /// its terminator arrives. `\n`, `\r\n` and a lone `\r` all end a line, like
@@ -287,15 +299,26 @@ mod tests {
         assert_eq!(empty.unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }
 
+    /// Re-runs the test `name` alone in a child test process with `INNER`
+    /// set. Signal tests need this: the SIGINT handler is process wide and
+    /// a signal sent to the main test process would reach every test.
+    fn rerun_alone(name: &str) -> std::process::Output {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(INNER, "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    const INNER: &str = "ISANAGER_TEST_SIGNAL_INNER";
+
     /// Ctrl+C sends SIGINT to the whole foreground process group. Here the
     /// child sends it to isanager and keeps running for a while, then exits
     /// 130 like an interrupted docker. isanager must survive, wait for the
-    /// child, and count it as a success (`DECISIONS.md` D24). The SIGINT
-    /// handler lives for the whole process, so the test re-runs itself in a
-    /// separate process to keep it away from the other tests.
+    /// child, and count it as a success (`DECISIONS.md` D24).
     #[test]
     fn attached_ctrl_c_is_success() {
-        const INNER: &str = "ISANAGER_TEST_CTRL_C_INNER";
         if std::env::var_os(INNER).is_some() {
             let dir = tempfile::tempdir().unwrap();
             let script = "kill -INT $PPID; sleep 0.2; echo done > marker; exit 130";
@@ -306,19 +329,30 @@ mod tests {
             assert!(!attached_sh("exit 130", dir.path()).unwrap());
             return;
         }
-        let out = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "runner::system::tests::attached_ctrl_c_is_success",
-            ])
-            .env(INNER, "1")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let out = rerun_alone("runner::system::tests::attached_ctrl_c_is_success");
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{:?} {stdout}{stderr}", out.status);
         assert!(stdout.contains("1 passed"), "{stdout}{stderr}");
+    }
+
+    /// A second Ctrl+C while the child still runs exits isanager at once
+    /// with 130 (`DECISIONS.md` D24). The child drops its output first, so
+    /// the pipe of the inner run closes when isanager exits, not when the
+    /// orphaned child does.
+    #[test]
+    fn attached_second_ctrl_c_exits() {
+        if std::env::var_os(INNER).is_some() {
+            let dir = tempfile::tempdir().unwrap();
+            let script =
+                "exec >/dev/null 2>&1; kill -INT $PPID; sleep 0.2; kill -INT $PPID; sleep 2";
+            let _ = attached_sh(script, dir.path());
+            panic!("the second SIGINT did not exit");
+        }
+        let out = rerun_alone("runner::system::tests::attached_second_ctrl_c_exits");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(130), "{stdout}{stderr}");
     }
 
     fn sh_missing(cwd: &Path) -> io::Result<bool> {

@@ -220,5 +220,6 @@ Exit codes used below are defined in D11.
 
 - **Python:** `attach` lets the `KeyboardInterrupt` interrupt its wait for docker. `subprocess.run` then waits 0.25 s more and kills docker with SIGKILL, and `attach` returns success.
 - **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 7b).
-- **Rust:** while attached, SIGINT only sets a flag in isanager. Docker gets the same SIGINT from the terminal, and isanager waits for it to exit by itself, however long that takes, so the shell prompt never comes back while docker is still writing. The run counts as a success whatever docker's exit status. A docker exit status of 130 without Ctrl+C reaching isanager is still a failure, as in Python.
+- **Rust:** while attached, SIGINT only sets a flag in isanager. Docker gets the same SIGINT from the terminal, and isanager waits for it to exit by itself, so the shell prompt never comes back while docker is still writing. The run counts as a success whatever docker's exit status. A docker exit status of 130 without Ctrl+C reaching isanager is still a failure, as in Python.
+  - A second Ctrl+C while docker still runs makes isanager exit at once with status 130 and leaves docker alone. It is the way out when docker never got the first SIGINT (for example `kill -INT` on isanager only) or hangs while stopping (added on 2026-11-28 after the Part 7b review, confirmed by the owner).
 - **Parts:** 7b, 9.
