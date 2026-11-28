@@ -89,7 +89,7 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 5. Run `/code-review high <PR number> --comment`.
 6. Fix the findings you agree with, reply on the PR to the ones you do not agree with giving the reason, and resolve the threads you addressed. The rulesets require every conversation to be resolved before merging. Push again.
 7. Check that CI is green on the PR (`gh pr checks <PR number>`).
-8. When CI is green and every conversation is resolved, merge the PR with the admin bypass and clean up (human already reviewed during ci checks):
+8. When CI is green and every conversation is resolved, merge the PR with the admin bypass and clean up:
    ```bash
    gh pr merge <PR number> --admin --squash --delete-branch
    gh pr view <PR number> --json state --jq .state   # must print MERGED before going on
