@@ -39,6 +39,16 @@ impl Service {
             .as_deref()
             .is_some_and(|value| value.to_lowercase() == target)
     }
+
+    /// The name shown in log lines and summaries: `name`, which defaults to
+    /// `code` at load time (D6), else `code`, else empty.
+    #[must_use]
+    pub fn display_name(&self) -> &str {
+        self.name
+            .as_deref()
+            .or(self.code.as_deref())
+            .unwrap_or_default()
+    }
 }
 
 /// The loaded `config.yaml`. Only `services` is used, other keys are ignored.
@@ -194,6 +204,26 @@ mod tests {
             path: None,
             name: Some(code.to_owned()),
             group: group.map(str::to_owned),
+        }
+    }
+
+    /// `name`, else `code`, else empty.
+    #[test]
+    fn display_name() {
+        let rows = [
+            (Some("a"), Some("Alpha"), "Alpha"),
+            (Some("a"), None, "a"),
+            (None, Some("Alpha"), "Alpha"),
+            (None, None, ""),
+        ];
+        for (index, (code, name, expected)) in rows.iter().enumerate() {
+            let service = Service {
+                code: code.map(str::to_owned),
+                path: None,
+                name: name.map(str::to_owned),
+                group: None,
+            };
+            assert_eq!(service.display_name(), *expected, "row {}", index + 1);
         }
     }
 

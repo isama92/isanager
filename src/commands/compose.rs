@@ -122,7 +122,7 @@ fn run_with(
     // once at the end, and only if there is one (D9).
     let mut last_recreated: Option<&str> = None;
     for service in services {
-        let name = display_name(service);
+        let name = service.display_name();
         // Validation guarantees a path. Without one `execute` fails the
         // service with `path not found`.
         let path = service.path.as_deref().unwrap_or_default();
@@ -156,15 +156,6 @@ fn run_with(
     }
     log(Level::Info, &format!("{} completed", command.name()));
     outcome
-}
-
-/// `name`, which defaults to `code` at load time (D6).
-fn display_name(service: &Service) -> &str {
-    service
-        .name
-        .as_deref()
-        .or(service.code.as_deref())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]
