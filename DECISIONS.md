@@ -228,3 +228,14 @@ Exit codes used below are defined in D11.
 - **Rust:** while attached, SIGINT only sets a flag in isanager. Docker gets the same SIGINT from the terminal, and isanager waits for it to exit by itself, so the shell prompt never comes back while docker is still writing. The run counts as a success whatever docker's exit status. A docker exit status of 130 without Ctrl+C reaching isanager is still a failure, as in Python.
   - A second Ctrl+C while docker still runs makes isanager exit at once with status 130 and leaves docker alone. It is the way out when docker never got the first SIGINT (for example `kill -INT` on isanager only) or hangs while stopping (added on 2026-11-28 after the Part 7b review, confirmed by the owner).
 - **Parts:** 7b, 9.
+
+## D25. Spawn errors, stdin and decoding in `status`
+
+- **Python:** `service_status` runs `docker compose ps -a --format json` with `subprocess.run(capture_output=True, text=True)`. The child inherits stdin. A spawn failure (docker not on `PATH`, no permission on the folder) shows `str(OSError)` in the error row, e.g. `[Errno 2] No such file or directory: 'docker'`. Output that is not valid in the locale encoding raises `UnicodeDecodeError` in a worker thread, which aborts the run.
+- **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 10a).
+- **Rust:**
+  - A spawn failure shows `cannot run docker: <OS error>` in the error row, the same text `up`, `down`, `update`, `recreate` and `logs` log (D22), e.g. `cannot run docker: No such file or directory (os error 2)`.
+  - The ps children get an empty stdin (`/dev/null`), like captured execution (D23). Up to 8 of them run at once, so none of them should compete for the terminal or wait for an answer.
+  - stdout and stderr are decoded lossily (invalid bytes become U+FFFD), as in D22, so the row is never lost to an encoding error. `\r\n` and a lone `\r` become `\n`, as with Python's universal newlines (parity, listed because it is easy to miss).
+  - If a worker thread cannot be started, Python's thread pool raises and aborts the run. Rust logs `cannot start a status thread: <OS error>` at debug and goes on with fewer threads. The calling thread always works too, so every service still gets its row (added on 2026-11-28 after the Part 10a review, confirmed by the owner).
+- **Parts:** 10a.

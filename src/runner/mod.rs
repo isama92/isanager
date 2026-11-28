@@ -20,8 +20,21 @@ use thiserror::Error;
 
 use crate::expand::{ExpandError, expand};
 
-/// Spawns processes. One method per way of running `docker`.
-pub trait Runner {
+/// What a child run with [`Runner::captured`] left behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Captured {
+    /// Exit status 0.
+    pub success: bool,
+    /// Decoded lossily: bytes that are not UTF-8 become U+FFFD
+    /// (`DECISIONS.md` D22, D25). `\r\n` and a lone `\r` become `\n`.
+    pub stdout: String,
+    /// Decoded like `stdout`.
+    pub stderr: String,
+}
+
+/// Spawns processes. One method per way of running `docker`. `Sync`, so
+/// `status` can share one runner between its worker threads (Part 10a).
+pub trait Runner: Sync {
     /// Runs `argv` in `cwd` with stdout and stderr merged into one stream
     /// (Part 7a), calling `on_line` with each raw line as it arrives.
     /// The child gets no stdin (`DECISIONS.md` D23).
@@ -41,6 +54,15 @@ pub trait Runner {
     ///
     /// The process could not be started or waited for.
     fn attached(&self, cwd: &Path, argv: &[&str]) -> io::Result<bool>;
+
+    /// Runs `argv` in `cwd` with stdout and stderr captured separately
+    /// (Part 10a) and returns both once the child has exited. The child gets
+    /// no stdin (`DECISIONS.md` D25).
+    ///
+    /// # Errors
+    ///
+    /// The process could not be started or its output could not be read.
+    fn captured(&self, cwd: &Path, argv: &[&str]) -> io::Result<Captured>;
 }
 
 /// Why a service path cannot be used as the working directory.
@@ -194,7 +216,7 @@ where
 
 /// The message for a process that could not be started or read
 /// (`DECISIONS.md` D22).
-fn cannot_run(argv: &[&str], err: &io::Error) -> String {
+pub(crate) fn cannot_run(argv: &[&str], err: &io::Error) -> String {
     let program = argv.first().copied().unwrap_or_default();
     format!("cannot run {program}: {err}")
 }
@@ -206,7 +228,7 @@ const DATA_LOSS_PROMPT: &str = "(data will be lost)?";
 
 /// Whitespace as Python's `str.rstrip()` sees it: Unicode `White_Space`
 /// plus the ASCII separators U+001C to U+001F.
-fn is_python_space(c: char) -> bool {
+pub(crate) fn is_python_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
