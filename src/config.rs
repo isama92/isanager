@@ -68,6 +68,8 @@ pub enum ConfigError {
 /// Any [`ConfigError`] except `NotFound` and `Unreadable`.
 pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
     let path = || path.to_owned();
+    // yaml-rust2 keeps a leading byte order mark as part of the first key.
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let documents = YamlLoader::load_from_str(content).map_err(|source| ConfigError::Syntax {
         path: path(),
         source,
@@ -90,7 +92,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
             });
         };
         let field = |field: &'static str| {
-            scalar(get(item, field)).map_err(|()| ConfigError::FieldNotScalar {
+            scalar(get(item, field)).map_err(|NotScalar| ConfigError::FieldNotScalar {
                 path: path(),
                 position,
                 field,
@@ -115,16 +117,20 @@ fn get<'a>(hash: &'a Hash, key: &str) -> Option<&'a Yaml> {
     hash.get(&Yaml::String(key.to_owned()))
 }
 
+/// A field value that is a list, a mapping or invalid for its tag. The
+/// caller adds the service position and field name ([`ConfigError::FieldNotScalar`]).
+struct NotScalar;
+
 /// Converts a field value to text (D5). Absent and `null` are `None`.
 /// Floats, and integers too large for `i64`, keep their source text (D21).
 /// Lists, mappings and values invalid for their tag (`!!int x`) are an error.
-fn scalar(value: Option<&Yaml>) -> Result<Option<String>, ()> {
+fn scalar(value: Option<&Yaml>) -> Result<Option<String>, NotScalar> {
     match value {
         Some(Yaml::String(text) | Yaml::Real(text)) => Ok(Some(text.clone())),
         Some(Yaml::Integer(number)) => Ok(Some(number.to_string())),
         Some(Yaml::Boolean(flag)) => Ok(Some(flag.to_string())),
         None | Some(Yaml::Null) => Ok(None),
-        Some(_) => Err(()),
+        Some(_) => Err(NotScalar),
     }
 }
 
@@ -262,6 +268,20 @@ mod tests {
                 vec![code_only("yes", Some("on"))],
             ),
             ("services:\n  - {code: 0o17}\n", vec![code_only("15", None)]),
+            // D21: YAML 1.2 core schema spellings.
+            (
+                "services:\n  - {code: True, group: FALSE}\n",
+                vec![code_only("true", Some("false"))],
+            ),
+            (
+                "services:\n  - {code: NULL, group: Null}\n",
+                vec![code_only("NULL", Some("Null"))],
+            ),
+            // A leading byte order mark is skipped, as in `isanager.ini`.
+            (
+                "\u{feff}services:\n  - {code: a}\n",
+                vec![code_only("a", None)],
+            ),
             (
                 "services:\n  - {code: 99999999999999999999, path: 1e3}\n",
                 vec![Service {

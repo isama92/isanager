@@ -40,6 +40,8 @@ where
             return ExitCode::from(2);
         }
     };
+    let config_path = settings.config_dir.join(config::CONFIG_FILE);
+    log::debug!("loading {}", config_path.display());
     let _config = match config::load(&settings.config_dir) {
         Ok(config) => config,
         Err(err) => {
@@ -47,10 +49,7 @@ where
             return ExitCode::from(2);
         }
     };
-    log::debug!(
-        "{} loaded",
-        settings.config_dir.join(config::CONFIG_FILE).display()
-    );
+    log::debug!("{} loaded", config_path.display());
     ExitCode::SUCCESS
 }
 

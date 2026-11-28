@@ -181,9 +181,11 @@ Exit codes used below are defined in D11.
 - **Python:** PyYAML's `safe_load` implements YAML 1.1. `yes`, `no`, `on` and `off` are booleans, a duplicate key keeps the last value, and merge keys (`<<: *anchor`) are supported. Through D5 a boolean would render as `True`/`False`.
 - **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 3).
 - **Rust:** `config.yaml` is parsed with `yaml-rust2`, which implements YAML 1.2:
-  - `yes`, `no`, `on` and `off` are plain strings. Only `true` and `false` are booleans, and they become the strings `true` and `false` (D5).
+  - `yes`, `no`, `on` and `off` are plain strings. Only `true`, `True`, `TRUE`, `false`, `False` and `FALSE` are booleans, and they become the lowercase strings `true` and `false` (D5).
+  - Only `null` and `~` (and an empty value) count as missing. `Null` and `NULL` stay strings, so `code: NULL` is the code `NULL` (PyYAML: missing). The parsed tree no longer tells a quoted `'NULL'` from a plain one, so isanager cannot map them itself.
   - Integers become their decimal text (`0o17` becomes `15`, while `017` is the integer 17). Floats, and integers too large for 64 bits, keep their source text (`1.50` stays `1.50`).
-  - A duplicate key in a mapping is a syntax error (exit 2, D4) instead of keeping the last value.
+  - A duplicate key in a mapping is a syntax error (exit 2, D4) instead of keeping the last value. The parser's message names the key in Rust debug form, for example `<path> is empty or malformed: String("code"): duplicated key in mapping at byte 32 line 3 column 5`.
+  - A leading UTF-8 byte order mark is skipped, as in `isanager.ini` (D20) and in PyYAML.
   - Merge keys are not supported: `<<` is an ordinary key, which isanager ignores.
   - A value that does not match an explicit tag (`code: !!int x`) is a load error like a list or mapping (D5).
 - **Why:** no maintained Rust YAML parser implements YAML 1.1 (`serde_yaml` is deprecated and archived by its author, and `serde_yml` has advisory RUSTSEC-2025-0068). `yaml-rust2` is pure Rust and maintained, and its untyped tree lets isanager report which service is broken (D5). The differences only touch unusual configs, and each one now fails loudly or keeps the text as written.

@@ -244,7 +244,7 @@ fn debug_level_logs_start_and_settings_file() {
     assert_eq!(stdout, "");
     let config = isa.config_dir().join("config.yaml");
     let lines: Vec<&str> = stderr.lines().collect();
-    assert_eq!(lines.len(), 3, "stderr: {stderr}");
+    assert_eq!(lines.len(), 4, "stderr: {stderr}");
     for line in &lines {
         assert!(has_timestamp(line), "line: {line}");
     }
@@ -258,6 +258,13 @@ fn debug_level_logs_start_and_settings_file() {
     );
     assert!(
         lines[2].ends_with(&format!(
+            " - isanager - DEBUG - loading {}",
+            config.display()
+        )),
+        "{stderr}"
+    );
+    assert!(
+        lines[3].ends_with(&format!(
             " - isanager - DEBUG - {} loaded",
             config.display()
         )),
