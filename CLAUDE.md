@@ -26,7 +26,7 @@ The toolchain is pinned in `rust-toolchain.toml` (rustup installs it automatical
 
 ## Quality gate
 
-Run all five before ticking a part or claiming anything is done. CI runs exactly the same commands (`.github/workflows/ci.yml`) on the same pinned toolchain. CI can still differ when your local `cargo-llvm-cov` or `cargo-deny` version differs from the one CI installs, or when a new RustSec advisory is published, so always confirm CI on the PR.
+Run all five before ticking a part or claiming anything is done. CI runs exactly the same commands (`.github/workflows/ci.yml`) on the same pinned toolchain. CI pins `cargo-llvm-cov` 0.9.2 and `cargo-deny` 0.22.2: install the same versions locally (`cargo install --locked cargo-llvm-cov@0.9.2 cargo-deny@0.22.2`) and bump both places together. CI can still go red without a code change when a new RustSec advisory is published, so always confirm CI on the PR.
 
 ```bash
 cargo fmt --all --check
@@ -59,14 +59,14 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 ### Testing docker without docker
 
 - **Unit tests:** the `Runner` trait has one method per spawn mode: merged streamed output (7a), attached terminal (7b), captured stdout and stderr (10a). A `FakeRunner` records `(cwd, argv)` and returns scripted results. Logic around spawning (trimming, debug vs error logging, update sequencing, status error rows) lives above the trait in pure functions.
-- **End to end tests** (`tests/cli.rs`): always spawn the binary through the `isanager()` helper, never with `Command::new` directly. The helper gives every invocation a fresh temp dir as `ISANAGER_CONFIG_DIR`, a separate empty working directory, `tests/fixtures/bin` first on `PATH`, and removes `LOG_LEVEL`, `NO_COLOR` and `XDG_CONFIG_HOME` from the inherited env (set them explicitly when a test needs them). If the end to end tests ever move into several files, move the helper to `tests/common/mod.rs` rather than copying it.
+- **End to end tests** (`tests/cli.rs`): always spawn the binary through the `isanager()` helper, never with `Command::new` directly. The helper gives every invocation a fresh temp dir as `ISANAGER_CONFIG_DIR`, a separate empty working directory, an empty temp `HOME`, `tests/fixtures/bin` first on `PATH` (without empty entries), and removes `LOG_LEVEL`, `NO_COLOR` and `XDG_CONFIG_HOME` from the inherited env (set them explicitly when a test needs them). If the end to end tests ever move into several files, move the helper to `tests/common/mod.rs` rather than copying it.
 - **Fake docker:** Part 7 adds the POSIX shell script `tests/fixtures/bin/docker`. It records cwd and argv to a log file, and its output and exit code are driven by `FAKE_DOCKER_*` env vars. Until it exists, the real `docker` further down `PATH` would be found, so no test may reach a docker call before Part 7 adds the fake.
 - Never run the real `docker` (it is denied in `.claude/settings.json`).
 
 ## Conventions
 
 - Errors are typed enums with `thiserror`, one per domain. No `anyhow`. `ValidationError` variants display the exact Python messages.
-- Library code never panics: `unwrap`, `expect` and `panic!` are denied by clippy outside tests. `unsafe` is denied.
+- Library code never panics: clippy denies `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!` and slice indexing outside tests (use `get` and return an error). `unsafe` is denied.
 - User facing messages are copied verbatim from the Python code unless `DECISIONS.md` says otherwise.
 - Never mutate the process environment in tests (`std::env::set_var` is `unsafe` in Rust 2024). Pass an env lookup into the code under test, or set env on the spawned `Command`.
 - Port Python tests as table driven tests, one row per Python case, so the mapping stays checkable.

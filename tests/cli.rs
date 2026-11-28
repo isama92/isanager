@@ -20,6 +20,10 @@ fn fake_docker_dir() -> PathBuf {
 /// developer's shell. Tests that need one set it explicitly.
 const SCRUBBED_ENV: &[&str] = &["LOG_LEVEL", "NO_COLOR", "XDG_CONFIG_HOME"];
 
+/// Name of the fake home dir inside the temp root, so a D1 fallback to
+/// `~/.config/isanager` can never reach the developer's real config.
+const HOME_DIR: &str = "home";
+
 /// An isolated `isanager` invocation. Derefs to [`Command`], so arguments
 /// and env vars are added as usual. Keeps the temp dirs alive until dropped.
 struct Isanager {
@@ -51,7 +55,9 @@ impl DerefMut for Isanager {
 /// Builds a `Command` for the binary that:
 /// - uses a fresh temp dir as `ISANAGER_CONFIG_DIR`,
 /// - runs from a separate empty temp dir, so CWD lookups cannot pass by accident,
-/// - has the fake docker dir first on `PATH`,
+/// - points `HOME` at an empty temp dir,
+/// - has the fake docker dir first on `PATH` (empty entries dropped, since
+///   POSIX treats them as the current directory),
 /// - does not inherit [`SCRUBBED_ENV`].
 fn isanager() -> Isanager {
     let root = TempDir::new().expect("failed to create temp dir");
@@ -59,16 +65,20 @@ fn isanager() -> Isanager {
     let work_dir = root.path().join("work");
     std::fs::create_dir(&config_dir).expect("failed to create config dir");
     std::fs::create_dir(&work_dir).expect("failed to create work dir");
+    let home_dir = root.path().join(HOME_DIR);
+    std::fs::create_dir(&home_dir).expect("failed to create home dir");
 
     let mut path = vec![fake_docker_dir()];
-    path.extend(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    ));
+    path.extend(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .filter(|p| !p.as_os_str().is_empty()),
+    );
     let path: OsString = std::env::join_paths(path).expect("invalid PATH entry");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_isanager"));
     cmd.current_dir(&work_dir)
         .env("ISANAGER_CONFIG_DIR", &config_dir)
+        .env("HOME", &home_dir)
         .env("PATH", path);
     for var in SCRUBBED_ENV {
         cmd.env_remove(var);
@@ -107,5 +117,11 @@ fn helper_isolates_the_binary() {
     for var in SCRUBBED_ENV {
         assert!(envs.contains(&(var.as_ref(), None)), "{var} not removed");
     }
+    let home = isa.root.path().join(HOME_DIR);
+    assert!(envs.contains(&("HOME".as_ref(), Some(home.as_os_str()))));
+    assert!(
+        std::env::split_paths(path).all(|p| !p.as_os_str().is_empty()),
+        "PATH has an empty entry"
+    );
     assert_ne!(isa.get_current_dir(), Some(config_dir.as_path()));
 }
