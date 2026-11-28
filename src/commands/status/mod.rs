@@ -11,22 +11,3 @@
 
 pub mod collect;
 pub mod ps;
-
-/// The characters Python's `str.splitlines` ends a line at. Splitting on
-/// them turns `\r\n` into two boundaries with an empty piece between them,
-/// which is harmless for both callers: [`collect`] only takes the first
-/// line, and [`ps`] skips blank lines.
-pub(crate) fn is_line_boundary(c: char) -> bool {
-    matches!(
-        c,
-        '\n' | '\r'
-            | '\u{b}'
-            | '\u{c}'
-            | '\u{1c}'
-            | '\u{1d}'
-            | '\u{1e}'
-            | '\u{85}'
-            | '\u{2028}'
-            | '\u{2029}'
-    )
-}

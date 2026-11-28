@@ -158,11 +158,28 @@ where
         &format!("[{}] {stderr}", service.display_name()),
     );
     let first = stderr
-        .split(super::is_line_boundary)
+        .split(is_line_boundary)
         .next()
         .filter(|line| !line.is_empty())
         .unwrap_or("docker compose ps failed");
     Err(StatusError::DockerFailed(first.to_owned()))
+}
+
+/// The characters Python's `str.splitlines` ends a line at (`\r\n` counts
+/// as `\r` here, which is enough to find the first line).
+fn is_line_boundary(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r'
+            | '\u{b}'
+            | '\u{c}'
+            | '\u{1c}'
+            | '\u{1d}'
+            | '\u{1e}'
+            | '\u{85}'
+            | '\u{2028}'
+            | '\u{2029}'
+    )
 }
 
 #[cfg(test)]
@@ -337,12 +354,12 @@ mod tests {
             (
                 named,
                 "not json",
-                "[Alpha] expected ident at line 1 column 2",
+                "[Alpha] container 1: expected ident at column 2",
             ),
             (
                 service("b", path),
                 "{}\n1",
-                "[b] container entry is not a JSON object",
+                "[b] container 2 is not a JSON object",
             ),
             (
                 service("c", path),
