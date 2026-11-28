@@ -407,7 +407,7 @@ After the migration (manual, see Part 13, not part of the per part workflow):
 
 - [ ] 1. Parity check on the real setup
 - [ ] 2. Switch over (binary installed, config moved, shell function removed)
-- [ ] 3. Archive notice in the Python README, pushed
+- [ ] 3. Archive notice in the Python README, pushed (skipped before archiving: needs unarchive, push the notice, archive again)
 - [x] 4. Python repo renamed and archived
 - [x] 5. `isanager-v2` renamed to `isanager`
 - [x] 6. Branch protection and Actions checked
