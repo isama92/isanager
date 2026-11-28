@@ -19,7 +19,7 @@ Suggested build order is the order of the parts. Parts 1 to 6 are pure logic and
 
 - Linux only. Shells out to the `docker` binary (`docker compose ...` and `docker image prune`). No Docker API/socket usage.
 - Single process, no state, no daemon, no files written.
-- Both `.env` and `config.yaml` are read **relative to the current working directory**, not relative to the binary. The README shell function `pushd`es into the repo for this reason.
+- Both `.env` and `config.yaml` are read **relative to the current working directory**, not relative to the binary (Rust: config dir, D1, and `isanager.ini` instead of `.env`, D20). The README shell function `pushd`es into the repo for this reason.
   - **Decision:** keep CWD lookup, or look somewhere stable (next to binary, `$XDG_CONFIG_HOME/isanager/`, a `--config` flag, an env var). Whatever is chosen must be documented in Part 12.
 - Process exit code is **always 0** in Python, even on validation failure or failed docker commands (see Part 11).
 
@@ -55,6 +55,8 @@ Source: `Config.load_args` in `src/isanager/config.py`.
 ## Part 2. `.env` loading and logging setup
 
 Sources: `config.load_env`, `src/isanager/logs.py`, start of `main()`.
+
+> **Rust:** `.env` and `LOG_LEVEL` are replaced by `isanager.ini` in the config dir (DECISIONS.md D20). The Python behaviour below stays as the reference.
 
 **Behaviour**
 
@@ -163,7 +165,7 @@ Source: `src/isanager/helpers.py`.
 
 **Behaviour**
 
-- Replace every `${NAME}` where `NAME` matches `[a-zA-Z0-9_]+` with the value of that environment variable (including values that came from `.env`).
+- Replace every `${NAME}` where `NAME` matches `[a-zA-Z0-9_]+` with the value of that environment variable (including values that came from `.env`; in Rust only the process environment, DECISIONS.md D20).
 - `$NAME` without braces, `${NAME:-default}` and anything else is left untouched (it does not match the pattern, so it stays literal).
 - An env var set to the empty string is valid and expands to `""`.
 - A missing variable raises an error carrying the variable name, with message `environment variable 'NAME' is required, used in '<original path>'`.
@@ -320,7 +322,7 @@ Source: `src/isanager/main.py`, root `main.py`.
 
 **Behaviour**
 
-1. Load `.env` (Part 2).
+1. Load `.env` (Part 2). Rust parses the CLI first, then reads `isanager.ini` (DECISIONS.md D3, D20).
 2. Set up logging (Part 2).
 3. Parse args and load config (Parts 1 and 3).
 4. Validate (Part 4). On failure stop.
@@ -338,7 +340,7 @@ None of this is code logic, but it is part of "done". The Rust code lives in its
 - **Installation.** `cargo install --path .` (or a release binary) replaces the README `isanager()` shell function (`pushd`, venv activate, `python main.py`). The Python README TODO items about `pyproject.toml` entry points and `src.isanager.*` imports become obsolete. This only works cleanly if the config location decision in Part 0 is resolved.
 - **README.md.** Replace the work in progress note with real docs: what the tool does, install, configuration (env list, `config.yaml` fields, `${VAR}` expansion), commands with examples, compatibility, and the Python TODO items that the decisions did not resolve. Port the content from `../isanager/README.md`.
 - **CLAUDE.md.** Make sure it describes the finished project, not the migration in progress.
-- **`.env.example`, `config.yaml.example`.** Not in this repo yet. Copy them from `../isanager` and adjust them if a decision changed a format or location.
+- **`isanager.ini.example`, `config.yaml.example`.** Not in this repo yet. Copy `config.yaml.example` from `../isanager` and adjust it if a decision changed a format or location. `.env.example` becomes `isanager.ini.example` (DECISIONS.md D20).
 - **Absolute service paths.** Until DECISIONS.md D15 is resolved, a relative `path` resolves against the directory isanager is run from, not the config dir. The README and `config.yaml.example` must use absolute paths (or `${VAR}` that expands to one) in every example and explicitly recommend them.
 - **`.editorconfig`.** Copy from `../isanager` and add Rust settings if wanted.
 - **Release workflow.** Added by the user (copied from another project). Check that it builds the `isanager` binary.
@@ -377,7 +379,7 @@ Locally:
 Pure logic, no Docker needed:
 
 - [x] Part 1. CLI parsing (`-g/-a/-f` and `--no-*`, lowercasing, parse error leading to "no command")
-- [ ] Part 2. `.env` loading (no override, feeds expansion and child env) and `LOG_LEVEL` logging to stderr
+- [x] Part 2. `.env` loading (no override, feeds expansion and child env) and `LOG_LEVEL` logging to stderr (replaced by `isanager.ini`, DECISIONS.md D20)
 - [ ] Part 3. `config.yaml` loading and service model (non string scalars, missing file handling)
 - [ ] Part 4. Validation, 10 ordered rules, `name` defaulting
 - [ ] Part 5. Target resolution (CLI order, dedup, status lists all)
