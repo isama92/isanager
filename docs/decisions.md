@@ -1,6 +1,6 @@
 # Decisions
 
-Where the Rust isanager deliberately behaves differently from the original Python version (archived at https://github.com/isama92/isanager-python), and why. Each entry answers an item from the "Decisions to record" checklist of the migration inventory (D1 to D12) or a gap found while reading the code (D13 and later). The inventory, `RUST_MIGRATION.md`, was deleted after the migration. "Part N" and "Parts" below refer to its parts: read it with `git show f580aee:RUST_MIGRATION.md`. All entries were confirmed by the project owner on 2026-11-28. Choices are "keep" (Python parity), "fix" or "defer" (known limitation, handled later).
+Where the Rust isanager deliberately behaves differently from the original Python version (archived at https://github.com/isama92/isanager-python), and why. Each entry answers an item from the "Decisions to record" checklist of the migration inventory (D1 to D12) or a gap found while reading the code (D13 and later). The inventory, `RUST_MIGRATION.md`, was deleted after the migration. "Part N" and "Parts" below refer to its parts: read it with `git show f580aee:RUST_MIGRATION.md`. All entries were confirmed by the project owner on 2026-11-28, except where an entry gives a later date. Choices are "keep" (Python parity), "fix" or "defer" (known limitation, handled later).
 
 Exit codes used below are defined in D11.
 
@@ -132,6 +132,7 @@ Exit codes used below are defined in D11.
 - **Rust:** with D1 the config lives in the config dir, so there is no folder a relative path naturally belongs to. A new optional setting gives it one:
   - `isanager.ini`, section `[services]`, key `base_dir`. Its value is expanded like a service path (`${VAR}` and `$VAR`, D28) and must then be absolute. An empty value means not set. A relative value prints `invalid base_dir '<value>' in <path to isanager.ini>: must be an absolute path` and a variable that is not set prints `<the D22 missing variable text> in <path to isanager.ini>`. Both exit 2. The folder itself is not checked at startup: a missing one shows as `path not found` per service.
   - A service `path` is expanded first (`${VAR}`, `$VAR`). An absolute result is used as it is. A relative result is joined to `base_dir` when it is set, and otherwise starts from the directory isanager is run from, as before.
+  - A path that is empty, as written or after expansion (`path: ''`, or `$VAR` set to an empty value), is always `path not found`, never `base_dir` itself.
   - The same rules apply to `up`, `down`, `update`, `recreate`, `logs` and `status`.
 - **Why:** the owner keeps every service in one folder. `base_dir` lets `config.yaml` use short relative paths that mean the same thing wherever isanager is run, while absolute paths and the previous behaviour keep working.
 - **Parts:** 3, 6, 7, 10a, 12.
@@ -204,7 +205,7 @@ Exit codes used below are defined in D11.
 - **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 7a).
 - **Rust:** when one of these fails a service (D7), one line is logged at error, without the service name (Part 8 adds `[<name>] command failed` at debug):
   - missing env var: the Part 6 text, `environment variable '<NAME>' is required, used in '<path>'`
-  - expanded path missing or not a directory: `path not found: <expanded path>`, the same text as the `status` error row (Part 10a)
+  - resolved path missing or not a directory: `path not found: <resolved path>`, the same text as the `status` error row (Part 10a). The resolved path is the expanded path, joined to `base_dir` when it is relative and `base_dir` is set (D15)
   - the program cannot be started or its output cannot be read: `cannot run <program>: <OS error>`
 - If reading the output fails part way, the lines collected so far are logged at error first (unless debug already showed them), as for a non zero exit.
 - Attached execution (Part 7b) logs the same three messages. Its output goes straight to the terminal, so the rest of this entry does not apply to it.
@@ -272,6 +273,6 @@ Exit codes used below are defined in D11.
 - **Rust:**
   - `$NAME` is expanded too, where `NAME` starts with an ASCII letter or `_` and goes on with ASCII letters, digits and `_`, as in the shell. `${NAME}` keeps its rules (any mix of letters, digits and `_`). A `$` that starts neither form stays literal (`$1`, `$-`, a trailing `$`). Values are never expanded again. A folder name that really contains `$name` now expands, which only matters for unusual names.
   - The same expansion applies to `[services] base_dir` (D15).
-  - When the resolved folder does not exist or is not a directory, the error line keeps its text (`path not found: <path>`, D22) and a debug line adds `path not found: '<path as written>' resolved to <absolute path>`, followed by ` (relative to base_dir <dir>)` or ` (relative to the current directory <dir>)` for a relative path. In `status` it is prefixed with `[<name>]`, like the other per service debug lines.
+  - When the resolved folder does not exist or is not a directory, the error line keeps its text (`path not found: <path>`, D22) and a debug line adds `path not found: '<path as written>' resolved to <absolute path>`, followed by ` (relative to base_dir <dir>)` or ` (relative to the current directory <dir>)` for a relative path. A path that expands to nothing logs `path not found: '<path as written>' expands to an empty path` instead. In `status` it is prefixed with `[<name>]`, like the other per service debug lines.
 - **Why:** `$VAR` is how most people write variables, and a wrong path is much easier to spot when the log shows exactly where isanager looked and why.
 - **Parts:** 6, 7, 10a.

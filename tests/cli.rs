@@ -955,3 +955,20 @@ fn missing_folder_shows_resolved_path_at_debug() {
         "{stderr}"
     );
 }
+
+/// D15: an empty service path (written or expanded) is not found, never the
+/// base dir itself, and docker does not run.
+#[test]
+fn empty_path_is_not_the_base_dir() {
+    let mut isa = isanager();
+    let base = isa.root.path().join("services");
+    std::fs::create_dir_all(&base).unwrap();
+    isa.write_ini(&format!("[services]\nbase_dir = {}\n", base.display()))
+        .write_config("services:\n  - code: a\n    path: ''\n  - code: b\n    path: $EMPTY\n");
+    isa.env("EMPTY", "");
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["up", "-a"]);
+    assert_eq!(code, Some(1), "stderr: {stderr}");
+    assert_eq!(stdout, "0 ok, 2 failed: a, b\n");
+    assert_eq!(docker_calls(&log), Vec::<String>::new());
+}

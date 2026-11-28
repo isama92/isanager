@@ -95,7 +95,7 @@ pub enum CwdError {
 impl CwdError {
     /// For a path that is not a directory, the debug line that shows the path
     /// as written, the absolute path it resolved to and what it was resolved
-    /// against (D28).
+    /// against, or that it expanded to nothing (D28).
     #[must_use]
     pub fn detail(&self) -> Option<String> {
         let Self::NotADirectory {
@@ -106,6 +106,11 @@ impl CwdError {
         else {
             return None;
         };
+        if resolved.as_os_str().is_empty() {
+            return Some(format!(
+                "path not found: '{written}' expands to an empty path"
+            ));
+        }
         let absolute = std::path::absolute(resolved).unwrap_or_else(|_| resolved.clone());
         let from = match anchor {
             Anchor::Absolute => String::new(),
@@ -137,10 +142,15 @@ where
     let expanded = expand(path, lookup)?;
     let (cwd, anchor) = match base_dir {
         _ if expanded.is_absolute() => (expanded, Anchor::Absolute),
+        // An empty path is never found: joined to the base dir it would be
+        // the base dir itself.
+        Some(base) if expanded.as_os_str().is_empty() => {
+            (expanded, Anchor::BaseDir(base.to_owned()))
+        }
         Some(base) => (base.join(&expanded), Anchor::BaseDir(base.to_owned())),
         None => (expanded, Anchor::CurrentDir),
     };
-    if cwd.is_dir() {
+    if !cwd.as_os_str().is_empty() && cwd.is_dir() {
         Ok(cwd)
     } else {
         Err(CwdError::NotADirectory {
@@ -573,6 +583,7 @@ mod tests {
         let lookup = |name: &str| match name {
             "ROOT" => Some(OsString::from(&root)),
             "SUB" => Some(OsString::from("svc")),
+            "EMPTY" => Some(OsString::new()),
             _ => None,
         };
         let some_base = Some(base.as_path());
@@ -611,6 +622,22 @@ mod tests {
                 "nope".to_owned(),
                 some_base,
                 not_a_dir("nope", &base.join("nope"), Anchor::BaseDir(base.clone())),
+            ),
+            // An empty path is never the base dir itself.
+            (
+                String::new(),
+                some_base,
+                not_a_dir("", Path::new(""), Anchor::BaseDir(base.clone())),
+            ),
+            (
+                "$EMPTY".to_owned(),
+                some_base,
+                not_a_dir("$EMPTY", Path::new(""), Anchor::BaseDir(base.clone())),
+            ),
+            (
+                String::new(),
+                None,
+                not_a_dir("", Path::new(""), Anchor::CurrentDir),
             ),
             // Without a base dir it stays relative to the current directory.
             (
@@ -659,6 +686,10 @@ mod tests {
                     cwd.join("rel").display(),
                     cwd.display()
                 )),
+            ),
+            (
+                not_a_dir("$E", Path::new(""), Anchor::BaseDir(PathBuf::from("/base"))),
+                Some("path not found: '$E' expands to an empty path".to_owned()),
             ),
             (
                 Err(CwdError::MissingVar(ExpandError::MissingVar {
