@@ -92,7 +92,7 @@ base_dir = ${SERVICES_DIR}
 ```
 
 - `level` is one of `error` (the default), `warning`, `info` or `debug`. Logs go to stderr.
-- `config_file` is the service list to read instead of `config.yaml` in the config directory. Any file name works.
+- `config_file` is the service list to read instead of `config.yaml` in the config directory. It is the path of the **file itself**, including its name, not of its folder: `config_file = /var/Dev/nas-services/config.yaml`. Any file name works. Pointing it at a folder stops isanager with `cannot read <folder>: Is a directory` (exit code 2).
 - `base_dir` is the folder relative service paths start from.
 - `config_file` and `base_dir` can use `${VAR}` and `$VAR` like a service path, and must be absolute once expanded, otherwise isanager stops with exit code 2. An empty value is the same as leaving the line out.
 - Lines starting with `;` or `#` are comments. A line isanager cannot read is skipped with a warning.
@@ -112,7 +112,7 @@ A service `path` that starts with `/` (after expanding variables) is always used
 | `config_file = /srv/repo/isanager.yaml` | `/srv/repo/isanager.yaml` | `/srv/repo/metube` |
 | both of the above | `/srv/repo/isanager.yaml` | `/var/docker/metube` |
 
-To check what isanager decided, set `level = debug`: it prints `config_file:` and `base_dir:` at startup (with `(folder of config_file)` when `base_dir` comes from rule 2), and for a folder that is not found, the full path it tried and which rule it used.
+To check what isanager decided, set `level = debug`: it prints `config_file:` and `base_dir:` at startup (with `(folder of config_file)` when `base_dir` comes from rule 2), and for a folder that is not found, the full path it tried and the folder it started from (`relative to base_dir <dir>` for rules 1 and 2, `relative to the current directory <dir>` for rule 3).
 
 ### Keeping the service list in a repo
 
@@ -142,6 +142,8 @@ services:
 ```
 
 Adding a service is then one entry in `isanager.yaml`, in the same commit as the service's own folder. Clones of the repo in other places work the same way, as long as `VAR_DIR_SERVICES` points at them.
+
+Point `config_file` at the file in the repo rather than symlinking it into `~/.config/isanager`: relative paths start from the folder that holds the path you give, so through a symlink they would start in `~/.config/isanager`.
 
 ## Usage
 
