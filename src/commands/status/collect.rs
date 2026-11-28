@@ -77,7 +77,8 @@ pub fn collect<'a>(runner: &dyn Runner, services: &[&'a Service]) -> Vec<Service
 /// Workers take the next service index from a shared counter, like a thread
 /// pool's queue, and store each result in that service's slot. The calling
 /// thread is one of the workers, so the collection finishes even if no
-/// extra thread can be started (that is logged at debug, never a panic).
+/// extra thread can be started: that is logged at debug and the run goes on
+/// with fewer threads, where Python aborts (`DECISIONS.md` D25).
 fn collect_with<'a>(
     services: &[&'a Service],
     max_parallel: usize,
@@ -111,9 +112,11 @@ fn collect_with<'a>(
     services
         .iter()
         .zip(slots)
-        .filter_map(|(service, slot)| {
-            slot.into_inner()
-                .map(|result| ServiceStatus { service, result })
+        .map(|(service, slot)| ServiceStatus {
+            service,
+            // Every slot is filled once the scope ends. Should one ever stay
+            // empty, probe again here rather than drop the service's row.
+            result: slot.into_inner().unwrap_or_else(|| probe_one(service)),
         })
         .collect()
 }
@@ -391,7 +394,10 @@ mod tests {
     fn peak(count: usize, max_parallel: usize, expected: usize) -> usize {
         let services = services(count);
         let refs: Vec<&Service> = services.iter().collect();
-        let state = Mutex::new((0, 0)); // (in flight, peak)
+        // (in flight, peak, a wait timed out). After one timeout the others
+        // stop waiting, so a broken limit fails fast instead of after
+        // `count` timeouts in a row.
+        let state = Mutex::new((0, 0, false));
         let changed = Condvar::new();
         let rows = collect_with(
             &refs,
@@ -401,9 +407,10 @@ mod tests {
                 guard.0 += 1;
                 guard.1 = guard.1.max(guard.0);
                 changed.notify_all();
-                let (guard, _) = changed
-                    .wait_timeout_while(guard, Duration::from_secs(5), |s| s.1 < expected)
+                let (mut guard, wait) = changed
+                    .wait_timeout_while(guard, Duration::from_secs(5), |s| s.1 < expected && !s.2)
                     .unwrap();
+                guard.2 |= wait.timed_out();
                 drop(guard);
                 thread::sleep(Duration::from_millis(20));
                 state.lock().unwrap().0 -= 1;

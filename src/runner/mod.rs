@@ -26,7 +26,7 @@ pub struct Captured {
     /// Exit status 0.
     pub success: bool,
     /// Decoded lossily: bytes that are not UTF-8 become U+FFFD
-    /// (`DECISIONS.md` D22).
+    /// (`DECISIONS.md` D22, D25). `\r\n` and a lone `\r` become `\n`.
     pub stdout: String,
     /// Decoded like `stdout`.
     pub stderr: String,

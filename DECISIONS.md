@@ -236,5 +236,6 @@ Exit codes used below are defined in D11.
 - **Rust:**
   - A spawn failure shows `cannot run docker: <OS error>` in the error row, the same text `up`, `down`, `update`, `recreate` and `logs` log (D22), e.g. `cannot run docker: No such file or directory (os error 2)`.
   - The ps children get an empty stdin (`/dev/null`), like captured execution (D23). Up to 8 of them run at once, so none of them should compete for the terminal or wait for an answer.
-  - stdout and stderr are decoded lossily (invalid bytes become U+FFFD), as in D22, so the row is never lost to an encoding error.
+  - stdout and stderr are decoded lossily (invalid bytes become U+FFFD), as in D22, so the row is never lost to an encoding error. `\r\n` and a lone `\r` become `\n`, as with Python's universal newlines (parity, listed because it is easy to miss).
+  - If a worker thread cannot be started, Python's thread pool raises and aborts the run. Rust logs `cannot start a status thread: <OS error>` at debug and goes on with fewer threads. The calling thread always works too, so every service still gets its row (added on 2026-11-28 after the Part 10a review, confirmed by the owner).
 - **Parts:** 10a.

@@ -63,10 +63,18 @@ impl Runner for SystemRunner {
             .output()?;
         Ok(Captured {
             success: output.status.success(),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            stdout: decode(&output.stdout),
+            stderr: decode(&output.stderr),
         })
     }
+}
+
+/// Decodes captured output like Python's text mode: lossily (D22, D25), with
+/// `\r\n` and a lone `\r` turned into `\n` (universal newlines).
+fn decode(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
 }
 
 fn split_argv<'a>(argv: &'a [&'a str]) -> io::Result<(&'a str, &'a [&'a str])> {
@@ -389,6 +397,13 @@ mod tests {
             ),
             ("echo err >&2; echo out; exit 4", false, "out\n", "err\n"),
             ("exit 1", false, "", ""),
+            // Universal newlines, as in Python's text mode.
+            (
+                "printf 'a\\r\\nb\\rc'; printf 'x\\ry\\r\\n' >&2",
+                true,
+                "a\nb\nc",
+                "x\ny\n",
+            ),
         ];
         for (index, (script, success, stdout, stderr)) in rows.iter().enumerate() {
             let expected = Captured {

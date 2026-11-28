@@ -68,18 +68,26 @@ impl Response {
 
 /// Records `(cwd, argv)` for every call. Responses are used in order; once
 /// they run out every call succeeds with no output. A `Mutex` rather than a
-/// `RefCell`, because [`Runner`] is `Sync`.
+/// `RefCell`, because [`Runner`] is `Sync`. One lock covers both queues,
+/// so with parallel callers the n-th recorded call got the n-th response.
 #[derive(Debug, Default)]
 pub struct FakeRunner {
-    responses: Mutex<VecDeque<Response>>,
-    calls: Mutex<Vec<(PathBuf, Vec<String>)>>,
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    responses: VecDeque<Response>,
+    calls: Vec<(PathBuf, Vec<String>)>,
 }
 
 impl FakeRunner {
     pub fn new(responses: impl IntoIterator<Item = Response>) -> Self {
         Self {
-            responses: Mutex::new(responses.into_iter().collect()),
-            calls: Mutex::default(),
+            state: Mutex::new(State {
+                responses: responses.into_iter().collect(),
+                calls: Vec::new(),
+            }),
         }
     }
 
@@ -89,16 +97,16 @@ impl FakeRunner {
     ///
     /// If a test thread panicked while holding the lock.
     pub fn calls(&self) -> Vec<(PathBuf, Vec<String>)> {
-        self.calls.lock().unwrap().clone()
+        self.state.lock().unwrap().calls.clone()
     }
 
     /// Records the call and returns the next queued response.
     fn next(&self, cwd: &Path, argv: &[&str]) -> Response {
         let argv = argv.iter().map(|arg| (*arg).to_owned()).collect();
-        self.calls.lock().unwrap().push((cwd.to_owned(), argv));
-        self.responses
-            .lock()
-            .unwrap()
+        let mut state = self.state.lock().unwrap();
+        state.calls.push((cwd.to_owned(), argv));
+        state
+            .responses
             .pop_front()
             .unwrap_or_else(|| Response::ok(&[]))
     }
