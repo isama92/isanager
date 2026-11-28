@@ -239,3 +239,15 @@ Exit codes used below are defined in D11.
   - stdout and stderr are decoded lossily (invalid bytes become U+FFFD), as in D22, so the row is never lost to an encoding error. `\r\n` and a lone `\r` become `\n`, as with Python's universal newlines (parity, listed because it is easy to miss).
   - If a worker thread cannot be started, Python's thread pool raises and aborts the run. Rust logs `cannot start a status thread: <OS error>` at debug and goes on with fewer threads. The calling thread always works too, so every service still gets its row (added on 2026-11-28 after the Part 10a review, confirmed by the owner).
 - **Parts:** 10a.
+
+## D26. Unreadable `docker compose ps` output
+
+- **Python:** `parse_ps_output` returns whatever `json.loads` gives. Only invalid JSON (`ValueError`) becomes the `unreadable docker output` row, and nothing is logged. Valid JSON that is not an object (a bare number or `null` line, an array of numbers, an array line among JSON lines) passes and crashes `summarize` later with a traceback that aborts the run. So does a `Status` that is a number, a list or `true` on the first running container. Python's `json` also accepts some input that is not strict JSON.
+- **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 10b).
+- **Rust:**
+  - Every container entry must be a JSON object, otherwise the row is `unreadable docker output`.
+  - `State`, `Health` and `Status` that are missing, `null` or not a string count as empty. For `State` and `Health` this is what Python does in effect, for `Status` it replaces the crash.
+  - The JSON is parsed with `serde_json`, which is stricter than Python's `json` on input Go's encoder (used by Compose) never prints: `NaN` and `Infinity`, numbers out of the `f64` range, escapes of lone UTF-16 surrogates and nesting deeper than 128 levels are unreadable. A duplicate key keeps its last value, as in Python.
+  - When the output is unreadable, the parser's message is logged at debug under the service name, like a failing docker's stderr (Part 10a): `[<name>] <message>`, e.g. `[Gitea] expected value at line 1 column 1` or `[Gitea] container entry is not a JSON object`. The row text is unchanged.
+- **Why:** a single odd service must not abort `status` for every other service (as in D7 and Part 10a), and the debug line tells what docker printed wrong when Compose changes its output.
+- **Parts:** 10b.

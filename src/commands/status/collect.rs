@@ -3,8 +3,9 @@
 //! Mirrors `service_status` in the Python `manager.py` and the thread pool
 //! around it in `status`: `docker compose ps -a --format json` runs in each
 //! service path, at most [`MAX_PARALLEL`] at a time, and the results come
-//! back in target order whatever order they finish in. Nothing aborts the
-//! collection: every problem becomes an error row for that service.
+//! back in target order whatever order they finish in. The output is parsed
+//! into containers (Part 10b). Nothing aborts the collection: every problem
+//! becomes an error row for that service.
 
 use std::ffi::OsString;
 use std::io;
@@ -16,6 +17,7 @@ use std::thread;
 use log::Level;
 use thiserror::Error;
 
+use super::ps::{self, Container};
 use crate::config::Service;
 use crate::expand::ExpandError;
 use crate::runner::{self, Captured, CwdError, Runner};
@@ -43,13 +45,17 @@ pub enum StatusError {
     /// `docker compose ps failed` when it printed nothing.
     #[error("{0}")]
     DockerFailed(String),
+    /// docker succeeded but its stdout is not ps JSON (Part 10b). The
+    /// parser's message is logged at debug (`DECISIONS.md` D26).
+    #[error("unreadable docker output")]
+    Unreadable,
 }
 
-/// The outcome for one service: the raw ps stdout, or why there is none.
+/// The outcome for one service: its containers, or why there are none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceStatus<'a> {
     pub service: &'a Service,
-    pub result: Result<String, StatusError>,
+    pub result: Result<Vec<Container>, StatusError>,
 }
 
 /// Runs [`PS`] for every service, at most [`MAX_PARALLEL`] at a time, and
@@ -82,10 +88,10 @@ pub fn collect<'a>(runner: &dyn Runner, services: &[&'a Service]) -> Vec<Service
 fn collect_with<'a>(
     services: &[&'a Service],
     max_parallel: usize,
-    probe_one: &(dyn Fn(&Service) -> Result<String, StatusError> + Sync),
+    probe_one: &(dyn Fn(&Service) -> Result<Vec<Container>, StatusError> + Sync),
     log: &(dyn Fn(Level, &str) + Sync),
 ) -> Vec<ServiceStatus<'a>> {
-    let slots: Vec<OnceLock<Result<String, StatusError>>> =
+    let slots: Vec<OnceLock<Result<Vec<Container>, StatusError>>> =
         services.iter().map(|_| OnceLock::new()).collect();
     let next = AtomicUsize::new(0);
     let work = || {
@@ -128,7 +134,7 @@ fn probe<F>(
     lookup: F,
     captured: &dyn Fn(&Path, &[&str]) -> io::Result<Captured>,
     log: &dyn Fn(Level, &str),
-) -> Result<String, StatusError>
+) -> Result<Vec<Container>, StatusError>
 where
     F: Fn(&str) -> Option<OsString>,
 {
@@ -141,7 +147,10 @@ where
     let output =
         captured(&cwd, PS).map_err(|err| StatusError::CannotRun(runner::cannot_run(PS, &err)))?;
     if output.success {
-        return Ok(output.stdout);
+        return ps::parse(&output.stdout).map_err(|err| {
+            log(Level::Debug, &format!("[{}] {err}", service.display_name()));
+            StatusError::Unreadable
+        });
     }
     let stderr = output.stderr.trim_matches(runner::is_python_space);
     log(
@@ -149,28 +158,11 @@ where
         &format!("[{}] {stderr}", service.display_name()),
     );
     let first = stderr
-        .split(is_line_boundary)
+        .split(super::is_line_boundary)
         .next()
         .filter(|line| !line.is_empty())
         .unwrap_or("docker compose ps failed");
     Err(StatusError::DockerFailed(first.to_owned()))
-}
-
-/// The characters Python's `str.splitlines` ends a line at (`\r\n` counts
-/// as `\r` here, which is enough to find the first line).
-fn is_line_boundary(c: char) -> bool {
-    matches!(
-        c,
-        '\n' | '\r'
-            | '\u{b}'
-            | '\u{c}'
-            | '\u{1c}'
-            | '\u{1d}'
-            | '\u{1e}'
-            | '\u{85}'
-            | '\u{2028}'
-            | '\u{2029}'
-    )
 }
 
 #[cfg(test)]
@@ -213,7 +205,7 @@ mod tests {
     fn run_probe(
         service: &Service,
         response: &dyn Fn() -> io::Result<Captured>,
-    ) -> (Result<String, String>, usize, Logged) {
+    ) -> (Result<Vec<Container>, String>, usize, Logged) {
         let calls = RefCell::new(0);
         let logged = RefCell::new(Vec::new());
         let result = probe(
@@ -331,10 +323,56 @@ mod tests {
         }
     }
 
-    /// Success returns stdout untouched, whatever stderr says. docker runs
+    /// Unreadable ps output is an error row, with the parser's message
+    /// logged at debug under the service name (`DECISIONS.md` D26).
+    #[test]
+    fn unreadable_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        let named = Service {
+            name: Some("Alpha".to_owned()),
+            ..service("a", path)
+        };
+        let rows = [
+            (
+                named,
+                "not json",
+                "[Alpha] expected ident at line 1 column 2",
+            ),
+            (
+                service("b", path),
+                "{}\n1",
+                "[b] container entry is not a JSON object",
+            ),
+            (
+                service("c", path),
+                "[{}]x",
+                "[c] trailing characters at line 1 column 5",
+            ),
+        ];
+        for (index, (service, stdout, message)) in rows.iter().enumerate() {
+            let (result, calls, logged) =
+                run_probe(service, &|| Ok(output(true, stdout, "warning")));
+            assert_eq!(
+                result,
+                Err("unreadable docker output".to_owned()),
+                "row {}",
+                index + 1
+            );
+            assert_eq!(calls, 1, "row {}", index + 1);
+            assert_eq!(
+                logged,
+                vec![(Level::Debug, (*message).to_owned())],
+                "row {}",
+                index + 1
+            );
+        }
+    }
+
+    /// Success returns the parsed stdout, whatever stderr says. docker runs
     /// with the ps argv in the expanded path.
     #[test]
-    fn success_returns_stdout() {
+    fn success_returns_containers() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().to_str().unwrap().to_owned();
         let calls = RefCell::new(Vec::new());
@@ -343,11 +381,15 @@ mod tests {
             |name| (name == "BASE").then(|| OsString::from(&base)),
             &|cwd, argv| {
                 calls.borrow_mut().push((cwd.to_owned(), argv.join(" ")));
-                Ok(output(true, "  [] \n", "noise"))
+                Ok(output(true, " {\"State\":\"running\"}\n\n{}\n", "noise"))
             },
             &|_, _| panic!("nothing is logged on success"),
         );
-        assert_eq!(result, Ok("  [] \n".to_owned()));
+        let running = Container {
+            state: "running".to_owned(),
+            ..Container::default()
+        };
+        assert_eq!(result, Ok(vec![running, Container::default()]));
         assert_eq!(
             calls.into_inner(),
             vec![(
@@ -376,11 +418,17 @@ mod tests {
                 let code = service.code.clone().unwrap();
                 let index: u64 = code.trim_start_matches('s').parse().unwrap();
                 thread::sleep(Duration::from_millis((12 - index) * 3));
-                Ok(code)
+                Ok(vec![Container {
+                    state: code,
+                    ..Container::default()
+                }])
             },
             &|_, _| {},
         );
-        let codes: Vec<_> = rows.iter().map(|row| row.result.clone().unwrap()).collect();
+        let codes: Vec<_> = rows
+            .iter()
+            .map(|row| row.result.clone().unwrap()[0].state.clone())
+            .collect();
         let expected: Vec<_> = (0..12).map(|index| format!("s{index}")).collect();
         assert_eq!(codes, expected);
         for (row, service) in rows.iter().zip(&refs) {
@@ -414,7 +462,7 @@ mod tests {
                 drop(guard);
                 thread::sleep(Duration::from_millis(20));
                 state.lock().unwrap().0 -= 1;
-                Ok(String::new())
+                Ok(Vec::new())
             },
             &|_, _| {},
         );
@@ -492,7 +540,7 @@ mod tests {
             rows,
             vec![ServiceStatus {
                 service: refs[0],
-                result: Ok("[]".to_owned())
+                result: Ok(Vec::new())
             }]
         );
     }
