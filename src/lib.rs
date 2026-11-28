@@ -4,6 +4,7 @@
 //! forwards the process arguments and returns the exit code.
 
 pub mod cli;
+pub mod commands;
 pub mod config;
 pub mod expand;
 pub mod logging;

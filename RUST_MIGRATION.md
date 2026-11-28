@@ -389,7 +389,7 @@ Process and output:
 
 - [x] Part 7a. Captured execution (merged streams, streamed debug lines, error dump on failure)
 - [x] Part 7b. Attached execution (inherited stdio, Ctrl+C is success, wait for child)
-- [ ] Part 8. `up`, `down`, `recreate`, `update` (continue on failure, `update` = 3 steps)
+- [x] Part 8. `up`, `down`, `recreate`, `update` (continue on failure, `update` = 3 steps)
 - [ ] Part 9. `logs` with optional `-f`
 - [ ] Part 10a. `status` collection, parallel (max 8), order preserved, never aborts
 - [ ] Part 10b. ps JSON parsing (array and JSON lines)
