@@ -24,6 +24,9 @@ pub struct Service {
     /// Defaults to `code` when absent (D6).
     pub name: Option<String>,
     pub group: Option<String>,
+    /// Start order of multi-service runs: lower first, `None` last, and the
+    /// reverse for `down` (`docs/decisions.md` D30).
+    pub priority: Option<i64>,
 }
 
 impl Service {
@@ -83,6 +86,8 @@ pub enum ConfigError {
         position: usize,
         field: &'static str,
     },
+    #[error("{}: service {position} `priority` must be an integer", path.display())]
+    PriorityNotInteger { path: PathBuf, position: usize },
 }
 
 /// Parses the content of `config.yaml`. `path` is only used in error
@@ -123,6 +128,13 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
                 field,
             })
         };
+        // Read first: `path` below shadows the `path()` closure.
+        let priority = priority(get(item, "priority")).map_err(|NotInteger| {
+            ConfigError::PriorityNotInteger {
+                path: path(),
+                position,
+            }
+        })?;
         let code = field("code")?;
         let path = field("path")?;
         let name = field("name")?.or_else(|| code.clone());
@@ -132,6 +144,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
             path,
             name,
             group,
+            priority,
         });
     }
     Ok(Config { services })
@@ -145,6 +158,19 @@ fn get<'a>(hash: &'a Hash, key: &str) -> Option<&'a Yaml> {
 /// A field value that is a list, a mapping or invalid for its tag. The
 /// caller adds the service position and field name ([`ConfigError::FieldNotScalar`]).
 struct NotScalar;
+
+/// A `priority` that is not an integer. The caller adds the service position
+/// ([`ConfigError::PriorityNotInteger`]).
+struct NotInteger;
+
+/// Reads `priority` (D30). Absent and `null` are `None`.
+fn priority(value: Option<&Yaml>) -> Result<Option<i64>, NotInteger> {
+    match value {
+        None | Some(Yaml::Null) => Ok(None),
+        Some(Yaml::Integer(number)) => Ok(Some(*number)),
+        Some(_) => Err(NotInteger),
+    }
+}
 
 /// Converts a field value to text (D5). Absent and `null` are `None`.
 /// Floats, and integers too large for `i64`, keep their source text (D21).
@@ -194,6 +220,7 @@ mod tests {
             path: Some(path.to_owned()),
             name: Some(name.to_owned()),
             group: group.map(str::to_owned),
+            priority: None,
         }
     }
 
@@ -205,6 +232,7 @@ mod tests {
             path: None,
             name: Some(code.to_owned()),
             group: group.map(str::to_owned),
+            priority: None,
         }
     }
 
@@ -223,6 +251,7 @@ mod tests {
                 path: None,
                 name: name.map(str::to_owned),
                 group: None,
+                priority: None,
             };
             assert_eq!(service.display_name(), *expected, "row {}", index + 1);
         }
@@ -434,9 +463,49 @@ mod tests {
                 "services:\n  - {code: a, group: [g]}\n",
                 "/cfg/config.yaml: service 1 `group` must be a string, number or boolean",
             ),
+            // D30: `priority` is an integer.
+            (
+                "services:\n  - {code: a, priority: '1'}\n",
+                "/cfg/config.yaml: service 1 `priority` must be an integer",
+            ),
+            (
+                "services:\n  - {code: a}\n  - {code: b, priority: 1.5}\n",
+                "/cfg/config.yaml: service 2 `priority` must be an integer",
+            ),
+            (
+                "services:\n  - {code: a, priority: true}\n",
+                "/cfg/config.yaml: service 1 `priority` must be an integer",
+            ),
+            (
+                "services:\n  - {code: a, priority: [1]}\n",
+                "/cfg/config.yaml: service 1 `priority` must be an integer",
+            ),
+            (
+                "services:\n  - {code: a, priority: high}\n",
+                "/cfg/config.yaml: service 1 `priority` must be an integer",
+            ),
         ];
         for (content, expected) in cases {
             assert_eq!(parse_err(content), expected, "content: {content:?}");
+        }
+    }
+
+    /// D30: integer priorities, negative too; missing and `null` are none.
+    #[test]
+    fn priorities() {
+        let cases = [
+            ("priority: 1", Some(1)),
+            ("priority: -3", Some(-3)),
+            ("priority: 0", Some(0)),
+            ("priority: 0x10", Some(16)),
+            ("priority: null", None),
+            ("priority: ~", None),
+            ("name: x", None),
+        ];
+        for (field, expected) in cases {
+            let yaml = format!("services:\n  - code: a\n    {field}\n");
+            let config = parse(&yaml, &path()).unwrap();
+            assert_eq!(config.services[0].priority, expected, "{field}");
         }
     }
 

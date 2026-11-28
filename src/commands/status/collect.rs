@@ -216,6 +216,7 @@ mod tests {
             path: Some(path.to_owned()),
             name: None,
             group: None,
+            priority: None,
         }
     }
 

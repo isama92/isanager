@@ -4,7 +4,10 @@
 //! command line into the services the command runs on, in order. Matching
 //! is case insensitive (`docs/decisions.md` D5) and a service is listed once,
 //! identified by its position in `config.yaml` rather than by its fields
-//! (D14).
+//! (D14). [`order_by_priority`] then puts the result in start or stop order
+//! for `up`, `update`, `recreate` and `down` (D30).
+
+use std::cmp::Reverse;
 
 use crate::cli::Cli;
 use crate::config::{Config, Service};
@@ -36,6 +39,18 @@ pub fn resolve<'a>(cli: &Cli, config: &'a Config) -> Vec<&'a Service> {
         }
     }
     resolved
+}
+
+/// Puts `services` in priority order (`docs/decisions.md` D30). Starting:
+/// lower priority first, then services without one. Stopping (`down`): the
+/// exact reverse rule, services without a priority first, then higher
+/// priority first. Services with the same priority keep their order.
+pub fn order_by_priority(services: &mut [&Service], stop: bool) {
+    if stop {
+        services.sort_by_key(|service| (service.priority.is_some(), service.priority.map(Reverse)));
+    } else {
+        services.sort_by_key(|service| (service.priority.is_none(), service.priority));
+    }
 }
 
 #[cfg(test)]
@@ -145,5 +160,53 @@ mod tests {
                 .zip(config.services.get(2))
                 .is_some_and(|(a, b)| std::ptr::eq(*a, b))
         );
+    }
+
+    /// D30: services as `(code, priority)` in their current order, and the
+    /// expected codes when starting and when stopping.
+    #[test]
+    fn orders_by_priority() {
+        type Row<'a> = (&'a [(&'a str, Option<i64>)], &'a [&'a str], &'a [&'a str]);
+        let rows: &[Row] = &[
+            (&[], &[], &[]),
+            (&[("a", None)], &["a"], &["a"]),
+            (
+                &[
+                    ("app", None),
+                    ("db", Some(1)),
+                    ("web", Some(2)),
+                    ("traefik", Some(1)),
+                ],
+                &["db", "traefik", "web", "app"],
+                &["app", "web", "db", "traefik"],
+            ),
+            // Ties keep their order, without a priority too.
+            (
+                &[("b", None), ("a", None), ("y", Some(5)), ("x", Some(5))],
+                &["y", "x", "b", "a"],
+                &["b", "a", "y", "x"],
+            ),
+            (
+                &[("z", Some(0)), ("neg", Some(-2)), ("big", Some(100))],
+                &["neg", "z", "big"],
+                &["big", "z", "neg"],
+            ),
+        ];
+        for (index, (input, start, stop)) in rows.iter().enumerate() {
+            let services: Vec<Service> = input
+                .iter()
+                .map(|(code, priority)| Service {
+                    code: Some((*code).to_owned()),
+                    priority: *priority,
+                    ..Service::default()
+                })
+                .collect();
+            for (stopping, expected) in [(false, start), (true, stop)] {
+                let mut ordered: Vec<&Service> = services.iter().collect();
+                order_by_priority(&mut ordered, stopping);
+                let codes: Vec<&str> = ordered.iter().filter_map(|s| s.code.as_deref()).collect();
+                assert_eq!(&codes, expected, "row {} stop={stopping}", index + 1);
+            }
+        }
     }
 }

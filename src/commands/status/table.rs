@@ -154,6 +154,7 @@ mod tests {
             path: Some("/srv".to_owned()),
             name: Some(name.to_owned()),
             group: group.map(str::to_owned),
+            priority: None,
         }
     }
 

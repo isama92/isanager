@@ -87,6 +87,7 @@ mod tests {
             path: Some(format!("/srv/{code}")),
             name: name.map(str::to_owned),
             group: None,
+            priority: None,
         }
     }
 

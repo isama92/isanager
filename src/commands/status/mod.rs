@@ -151,6 +151,7 @@ mod tests {
             path: Some("/srv".to_owned()),
             name: None,
             group: None,
+            priority: None,
         }
     }
 
