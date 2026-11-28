@@ -394,7 +394,7 @@ Process and output:
 - [x] Part 10a. `status` collection, parallel (max 8), order preserved, never aborts
 - [x] Part 10b. ps JSON parsing (array and JSON lines)
 - [x] Part 10c. Summary rules (state, health, counts, uptime)
-- [ ] Part 10d. Table rendering, colours, TTY and `NO_COLOR`, broken pipe
+- [x] Part 10d. Table rendering, colours, TTY and `NO_COLOR`, broken pipe
 - [ ] Part 11. Entry point, dispatch, exit codes
 - [ ] Part 12. Packaging, docs, cleanup
 
