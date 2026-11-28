@@ -17,3 +17,7 @@ git_only = true
 # The library target only exists to serve the binary and to be tested; it is
 # not a public API, so skip cargo-semver-checks on it.
 semver_check = false
+# Only open a release PR when a commit since the last release is a feature or
+# a fix (including `feat!:` and `fix!:`). `chore:`, `docs:`, `ci:` and the like
+# are still listed in the changelog of the next release, but never trigger one.
+release_commits = "^(feat|fix)[(!:]"
