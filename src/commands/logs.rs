@@ -10,6 +10,7 @@ use log::Level;
 
 use crate::config::Service;
 use crate::runner::{self, Runner};
+use crate::validate::ValidationError;
 
 const LOGS: &[&str] = &["docker", "compose", "logs"];
 const LOGS_FOLLOW: &[&str] = &["docker", "compose", "logs", "-f"];
@@ -17,7 +18,8 @@ const LOGS_FOLLOW: &[&str] = &["docker", "compose", "logs", "-f"];
 /// Runs `docker compose logs` (with `-f` when `follow`) attached to the
 /// terminal in the first of `services`, logs as Python does and reports
 /// whether it succeeded. Validation guarantees exactly one service (Part 4
-/// rule 2); with none, nothing runs and the result is a failure.
+/// rule 2); with none, rule 2's message is logged at error, nothing runs and
+/// the result is a failure.
 pub fn run(runner: &dyn Runner, services: &[&Service], follow: bool) -> bool {
     run_with(
         services,
@@ -36,6 +38,13 @@ fn run_with(
     log: &mut dyn FnMut(Level, &str),
 ) -> bool {
     log(Level::Info, "logs started");
+    if services.is_empty() {
+        // Unreachable after validation, but never fail silently.
+        log(
+            Level::Error,
+            &ValidationError::LogsSingleService.to_string(),
+        );
+    }
     let ok = services.first().is_some_and(|service| {
         let name = service.display_name();
         // Validation guarantees a path. Without one `attach` fails with
@@ -153,8 +162,9 @@ mod tests {
         assert_eq!(calls, vec![call("/srv/a", LOGS_FOLLOW)]);
     }
 
-    /// Validation makes this impossible, but it must not panic: nothing
-    /// runs and the result is a failure.
+    /// Validation makes this impossible, but it must not panic or fail
+    /// silently: nothing runs, rule 2's message is logged at error and the
+    /// result is a failure.
     #[test]
     fn no_service() {
         let (ok, calls, logged) = drive(&[], false, true);
@@ -164,6 +174,10 @@ mod tests {
             logged,
             vec![
                 (Level::Info, "logs started".to_owned()),
+                (
+                    Level::Error,
+                    "Logs only works with a single service".to_owned()
+                ),
                 (Level::Info, "logs completed".to_owned()),
             ]
         );
