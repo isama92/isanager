@@ -190,3 +190,16 @@ Exit codes used below are defined in D11.
   - A value that does not match an explicit tag (`code: !!int x`) is a load error like a list or mapping (D5).
 - **Why:** no maintained Rust YAML parser implements YAML 1.1 (`serde_yaml` is deprecated and archived by its author, and `serde_yml` has advisory RUSTSEC-2025-0068). `yaml-rust2` is pure Rust and maintained, and its untyped tree lets isanager report which service is broken (D5). The differences only touch unusual configs, and each one now fails loudly or keeps the text as written.
 - **Parts:** 3.
+
+## D22. Messages and decoding of captured execution
+
+- **Python:** a missing env var in a path, a missing directory or a missing `docker` raise an uncaught exception with a traceback (D7). Output is decoded strictly in text mode, so bytes that are not valid in the locale encoding raise `UnicodeDecodeError` and abort the run.
+- **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 7a).
+- **Rust:** when one of these fails a service (D7), one line is logged at error, without the service name (Part 8 adds `[<name>] command failed` at debug):
+  - missing env var: the Part 6 text, `environment variable '<NAME>' is required, used in '<path>'`
+  - expanded path missing or not a directory: `path not found: <expanded path>`, the same text as the `status` error row (Part 10a)
+  - the program cannot be started or its output cannot be read: `cannot run <program>: <OS error>`
+- If reading the output fails part way, the lines collected so far are logged at error first (unless debug already showed them), as for a non zero exit.
+- Output that is not UTF-8 is decoded lossily: invalid bytes become U+FFFD and the run continues.
+- `\n`, `\r\n` and a lone `\r` all end a line, as with Python's universal newlines (parity, listed here because it is easy to miss).
+- **Parts:** 7a, 10a.

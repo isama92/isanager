@@ -16,9 +16,16 @@ fn fake_docker_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bin")
 }
 
-/// Env vars that change isanager's behaviour and must not leak in from the
-/// developer's shell. Tests that need one set it explicitly.
-const SCRUBBED_ENV: &[&str] = &["NO_COLOR", "XDG_CONFIG_HOME"];
+/// Env vars that change isanager's or the fake docker's behaviour and must not
+/// leak in from the developer's shell. Tests that need one set it explicitly.
+const SCRUBBED_ENV: &[&str] = &[
+    "NO_COLOR",
+    "XDG_CONFIG_HOME",
+    "FAKE_DOCKER_LOG",
+    "FAKE_DOCKER_STDOUT",
+    "FAKE_DOCKER_STDERR",
+    "FAKE_DOCKER_EXIT",
+];
 
 /// Name of the fake home dir inside the temp root, so a D1 fallback to
 /// `~/.config/isanager` can never reach the developer's real config.

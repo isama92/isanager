@@ -1,0 +1,20 @@
+#!/bin/sh
+# Fake docker for the end to end tests (tests/cli.rs puts this directory
+# first on PATH). Never runs the real docker.
+#
+#   FAKE_DOCKER_LOG     if set, append "<physical cwd>: <argv>" for every call
+#   FAKE_DOCKER_STDOUT  if non empty, printed to stdout with a newline
+#   FAKE_DOCKER_STDERR  if non empty, printed to stderr with a newline
+#   FAKE_DOCKER_EXIT    exit code (default 0)
+if [ -n "${FAKE_DOCKER_LOG:-}" ]; then
+    printf '%s:' "$(pwd -P)" >>"$FAKE_DOCKER_LOG"
+    printf ' %s' "$@" >>"$FAKE_DOCKER_LOG"
+    printf '\n' >>"$FAKE_DOCKER_LOG"
+fi
+if [ -n "${FAKE_DOCKER_STDOUT:-}" ]; then
+    printf '%s\n' "$FAKE_DOCKER_STDOUT"
+fi
+if [ -n "${FAKE_DOCKER_STDERR:-}" ]; then
+    printf '%s\n' "$FAKE_DOCKER_STDERR" >&2
+fi
+exit "${FAKE_DOCKER_EXIT:-0}"
