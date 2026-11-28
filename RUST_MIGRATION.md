@@ -38,7 +38,8 @@ Source: `Config.load_args` in `src/isanager/config.py`.
   - `-a` / `--all` (all services)
   - `-f` / `--follow` (only meaningful for `logs`)
 - Each flag also has a negated long form because of `BooleanOptionalAction`: `--no-group`, `--no-all`, `--no-follow`. Last one wins.
-- Flags may appear before, between or after positionals (`up -g grp`, `up grp -g`).
+- Flags may appear before or after the positionals (`up -g grp`, `up grp -g`). Python rejects a target that follows a flag placed after earlier targets (`up a -g b` gives `unrecognized arguments: b`); Rust accepts it (DECISIONS.md D17).
+- Repeated flags are accepted (`-g -g`), and a target that looks like a negative number (`-1`) is a positional, not an option.
 - After parsing, `command` and every target are **lowercased** (`Config.__init__`).
 - `-h` / `--help` prints usage with description `Manage your docker compose services` and per argument help texts (see source for exact strings).
 
@@ -375,7 +376,7 @@ Locally:
 
 Pure logic, no Docker needed:
 
-- [ ] Part 1. CLI parsing (`-g/-a/-f` and `--no-*`, lowercasing, parse error leading to "no command")
+- [x] Part 1. CLI parsing (`-g/-a/-f` and `--no-*`, lowercasing, parse error leading to "no command")
 - [ ] Part 2. `.env` loading (no override, feeds expansion and child env) and `LOG_LEVEL` logging to stderr
 - [ ] Part 3. `config.yaml` loading and service model (non string scalars, missing file handling)
 - [ ] Part 4. Validation, 10 ordered rules, `name` defaulting

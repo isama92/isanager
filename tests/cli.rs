@@ -125,3 +125,60 @@ fn helper_isolates_the_binary() {
     );
     assert_ne!(isa.get_current_dir(), Some(config_dir.as_path()));
 }
+
+#[test]
+fn version_prints_name_and_version() {
+    let out = isanager()
+        .arg("--version")
+        .output()
+        .expect("failed to spawn isanager");
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("isanager {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn help_hides_negated_flags() {
+    let out = isanager()
+        .arg("--help")
+        .output()
+        .expect("failed to spawn isanager");
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(help.contains("Manage your docker compose services"));
+    assert!(help.contains("--group"));
+    assert!(!help.contains("--no-"), "negations not hidden:\n{help}");
+}
+
+/// Parse errors print clap's message on stderr and exit 2 (DECISIONS.md D2).
+#[test]
+fn parse_errors_exit_2() {
+    let cases: &[(&[&str], &str)] = &[
+        (&[], "Usage:"),
+        (&["UP", "abc"], "invalid value 'UP'"),
+        (&["up", "--gr"], "unexpected argument '--gr'"),
+    ];
+    for (args, message) in cases {
+        let out = isanager()
+            .args(*args)
+            .output()
+            .expect("failed to spawn isanager");
+        assert_eq!(out.status.code(), Some(2), "args: {args:?}");
+        assert!(out.stdout.is_empty(), "args: {args:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(message), "args: {args:?}, stderr: {stderr}");
+    }
+}
+
+/// Until Part 11 a valid command parses and does nothing else.
+#[test]
+fn valid_command_exits_0_silently() {
+    let out = isanager()
+        .args(["up", "ABC", "-g", "--no-group"])
+        .output()
+        .expect("failed to spawn isanager");
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+}

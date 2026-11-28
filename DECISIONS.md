@@ -123,3 +123,35 @@ Exit codes used below are defined in D11.
 - **Mitigation now:** README and `config.yaml.example` use and recommend absolute paths (Part 12).
 - **Recommended fix later:** resolve relative paths against the config dir, or reject relative paths at load time (exit 2).
 - **Parts:** 3, 6, 7, 10a, 12.
+
+## D16. Abbreviated long options
+
+- **Python:** argparse accepts any unambiguous prefix of a long option (`allow_abbrev` is on by default), so `--gr` means `--group`, `--a` means `--all` and `--no-f` means `--no-follow`. `RUST_MIGRATION.md` does not mention this.
+- **Choice:** fix.
+- **Rust:** only the full option names are accepted. A prefix such as `--gr` is a parse error (exit 2, D2).
+- **Why:** abbreviations are undocumented, and a prefix that works today can become ambiguous or change meaning when an option is added later.
+- **Parts:** 1.
+
+## D17. Targets after a flag
+
+- **Python:** `targets` (`nargs="*"`) only takes the first run of positionals, so `isanager up a -g b` fails with `unrecognized arguments: b`. `up -g a b` and `up a b -g` work. `RUST_MIGRATION.md` Part 1 said flags may appear between positionals, which the code contradicts.
+- **Choice:** fix.
+- **Rust:** flags may appear anywhere, so `up a -g b` targets `a` and `b` with `-g`.
+- **Why:** where a flag sits does not change its meaning, and rejecting it would need custom parsing on top of clap.
+- **Parts:** 1.
+
+## D18. Help output
+
+- **Python:** argparse's help, listing each flag with its negation (`-g, --group, --no-group`).
+- **Choice:** fix.
+- **Rust:** clap's help format, with the description and argument help texts copied from Python. `--no-group`, `--no-all` and `--no-follow` still work (last one wins) but are hidden from `--help`, and `-V`/`--version` is added (D2).
+- **Why:** shorter help. The negations are kept for scripts that use them.
+- **Parts:** 1.
+
+## D19. Targets that are not valid UTF-8
+
+- **Python:** accepts them through surrogateescape, then validation fails with `Service code '...' does not exist`.
+- **Choice:** fix.
+- **Rust:** a target that is not valid UTF-8 is a parse error with clap's message, exit 2 (D2).
+- **Why:** codes and groups in `config.yaml` are UTF-8, so such a target can never match. Both versions fail, and Rust fails earlier.
+- **Parts:** 1.
