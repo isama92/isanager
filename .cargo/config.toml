@@ -1,0 +1,12 @@
+[alias]
+# Coverage gate, used locally and in CI (keep both in sync by only calling `cargo cov`).
+# Excluded: tests/ (integration tests, helpers and fixtures). See CLAUDE.md.
+cov = [
+    "llvm-cov",
+    "--locked",
+    "--all-features",
+    "--ignore-filename-regex",
+    "(^|/)tests/",
+    "--fail-under-lines",
+    "95",
+]

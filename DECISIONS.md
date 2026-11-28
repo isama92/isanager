@@ -1,0 +1,116 @@
+# Decisions
+
+Where the Rust isanager deliberately behaves differently from the Python reference in `../isanager`, and why. Each entry answers an item from the "Decisions to record" checklist in `RUST_MIGRATION.md` (D1 to D12) or a gap found while reading the code (D13 and later). All entries were confirmed by the project owner on 2026-11-28.
+
+Exit codes used below are defined in D11.
+
+## D1. Config and `.env` location
+
+- **Python:** reads `.env` and `config.yaml` from the current working directory. The README shell function `pushd`es into the repo for this reason.
+- **Choice:** fix.
+- **Rust:** both files are read from one config directory: `$ISANAGER_CONFIG_DIR` if set and non empty, otherwise `$XDG_CONFIG_HOME/isanager`, otherwise `~/.config/isanager`. There is no CWD fallback.
+- **Why:** the binary can run from any directory without a wrapper, and a stray `config.yaml` in the current directory is never picked up by accident. Tests point `ISANAGER_CONFIG_DIR` at a temporary directory.
+- **Parts:** 0, 2, 3, 12.
+
+## D2. `-h` behaviour
+
+- **Python:** argparse prints help, `SystemExit` is swallowed, then `Command is required` is logged. Parse errors also end in `Command is required`.
+- **Choice:** fix.
+- **Rust:** `-h`/`--help` prints help and exits 0. `-V`/`--version` prints the version and exits 0. Parse errors (unknown command, unknown flag, no arguments) print the CLI library's message and exit 2.
+- **Why:** standard CLI behaviour, and a parse error is reported precisely instead of as a missing command.
+- **Parts:** 1, 11.
+
+## D3. Invalid `LOG_LEVEL`
+
+- **Python:** raises `ValueError` and crashes with a traceback.
+- **Choice:** fix.
+- **Rust:** prints `invalid LOG_LEVEL '<value>', expected one of error, warning, info, debug` to stderr and exits 2. Matching stays exact and lowercase, and unset still means `error`.
+- **Parts:** 2.
+
+## D4. Missing or malformed `config.yaml`
+
+- **Python:** logs `config.yaml not found` or `config.yaml is empty or malformed`, then crashes with `AttributeError`.
+- **Choice:** fix.
+- **Rust:** logs the same message including the resolved path and exits 2.
+- **Parts:** 3, 11.
+
+## D5. String normalisation and case sensitivity
+
+- **Python:** YAML scalars keep their type, so `code: 2024` can never match a CLI target. Targets are lowercased but config values are not, so a `code` with uppercase letters can never match. A service that is not a mapping crashes later.
+- **Choice:** fix.
+- **Rust:**
+  - `code`, `path`, `name` and `group` that are integers, floats or booleans are converted to strings at load time.
+  - `code` and `group` are compared with targets case insensitively. The original text is kept for display.
+  - A service that is not a mapping, or a `code`, `path`, `name` or `group` that is a list or mapping, is a load error naming the service position. Exit 2.
+  - YAML `null` counts as missing, so validation rules 8 and 9 still apply as in Python.
+- **Parts:** 3, 4, 5.
+
+## D6. Pure validation
+
+- **Python:** `verify()` fills `name = code` while validating.
+- **Choice:** fix.
+- **Rust:** `name` defaults to `code` when the config is loaded. Validation only reads the config and returns the first failing rule.
+- **Parts:** 3, 4.
+
+## D7. Per service error handling
+
+- **Python:** a missing env var in a path, a missing directory or `docker` missing from `PATH` raises an exception that aborts the whole run.
+- **Choice:** fix.
+- **Rust:** these errors fail only that service. The error is logged and the loop continues with the next service. The run exits 1.
+- **Parts:** 7, 8, 9.
+
+## D8. `update` short circuit
+
+- **Python:** runs `pull`, `up -d --force-recreate` and `image prune -f` even if `pull` fails, recreating with the stale image.
+- **Choice:** fix.
+- **Rust:** per service, `docker compose up -d --force-recreate` runs only when `docker compose pull` succeeded.
+- **Parts:** 8.
+
+## D9. `docker image prune` once per run
+
+- **Python:** `docker image prune -f` is global but runs once per service.
+- **Choice:** fix.
+- **Rust:** `docker image prune -f` runs once after all services, and only if at least one service was recreated successfully. A failing prune is logged and the run exits 1.
+- **Parts:** 8.
+
+## D10. End of run summary
+
+- **Python:** no summary.
+- **Choice:** fix.
+- **Rust:** after `up`, `down`, `update` and `recreate`, a summary line is always printed to stdout, for example `3 ok, 2 failed: foo, bar` or `1 ok`. Services are listed by display name.
+- **Parts:** 8.
+
+## D11. Exit codes
+
+- **Python:** always 0.
+- **Choice:** fix.
+- **Rust:**
+
+  | Code | Meaning |
+  |---|---|
+  | 0 | Everything succeeded. `logs` interrupted with Ctrl+C is a success. |
+  | 1 | At least one service failed, `status` produced an error row, or the final prune failed. |
+  | 2 | Usage or configuration error: CLI parse error, validation failure, missing or malformed `config.yaml`, invalid `LOG_LEVEL`. |
+
+- **Parts:** 1 to 4, 8 to 11.
+
+## D12. Column width
+
+- **Python:** widths counted in code points (`len`).
+- **Choice:** fix.
+- **Rust:** widths use terminal display width (`unicode-width`), so names with wide characters stay aligned. Identical to Python for ASCII.
+- **Parts:** 10d.
+
+## D13. Malformed `.env` lines
+
+- **Python:** python-dotenv skips lines it cannot parse.
+- **Choice:** keep the lenient behaviour.
+- **Rust:** a `.env` that cannot be parsed logs a warning and the run continues with the variables already set. Existing environment variables are never overridden.
+- **Parts:** 2.
+
+## D14. Deduplication of targets
+
+- **Python:** deduplicates resolved services by dict equality, so two identical service entries collapse into one.
+- **Choice:** fix.
+- **Rust:** deduplicates by position in `config.yaml`. Each config entry is its own service.
+- **Parts:** 5.

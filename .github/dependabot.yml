@@ -1,0 +1,27 @@
+# Weekly dependency updates. GitHub Actions in ci.yml are pinned to commit
+# SHAs with a `# vX.Y.Z` comment; Dependabot bumps the SHA and rewrites the
+# comment in place, so keep that format for every new action.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  # Bumps the channel in rust-toolchain.toml. Dependabot does not touch
+  # `rust-version` in Cargo.toml: update it by hand in the same PR.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly

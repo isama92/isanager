@@ -1,0 +1,87 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## Project
+
+`isanager` is a Linux CLI that wraps `docker compose` to manage services declared in `config.yaml`: `up`, `down`, `update`, `recreate`, `logs` and `status`, on one service, several services, groups (`-g`) or all services (`-a`).
+
+This repository is a Rust rewrite of the Python implementation in `../isanager`, which is the read only behaviour reference. `RUST_MIGRATION.md` is the inventory of behaviour to migrate, split into parts with a checklist. `DECISIONS.md` records every place where Rust deliberately differs from Python. When the Python code and `RUST_MIGRATION.md` disagree, the code wins: report the disagreement.
+
+The project, crate and binary are all called `isanager`. The local folder name is an accident of history: never use `isanager-rust` in code, docs, CI or release names.
+
+## Commands
+
+```bash
+cargo build                         # build
+cargo run -- status                 # run the CLI
+cargo test                          # all tests
+cargo test validate                 # tests whose name contains "validate"
+cargo test --test cli               # only the end to end tests
+cargo cov                           # tests with coverage, fails below 95% lines
+cargo llvm-cov --html --open        # browsable coverage report
+```
+
+The toolchain is pinned in `rust-toolchain.toml` (rustup installs it automatically). `cargo cov` is an alias in `.cargo/config.toml`. A hook runs `cargo fmt` after every edit.
+
+## Quality gate
+
+Run all five before ticking a part or claiming anything is done. CI runs exactly the same commands (`.github/workflows/ci.yml`), so a green gate locally means green CI.
+
+```bash
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
+cargo cov
+cargo deny check
+```
+
+If you change one of these commands, change it in CI in the same commit.
+
+Coverage is measured with `cargo-llvm-cov`, threshold 95% lines. Excluded: `tests/` only (test code, helpers and fixtures). Coverage from the `isanager` binary spawned by the end to end tests counts, so `main.rs` and process spawning are not excluded. `#[coverage(off)]` is unstable, so a new exclusion means a separate file added to the regex in `.cargo/config.toml`, and it needs a `DECISIONS.md` entry and the owner's approval first.
+
+## Architecture
+
+One package: a library with all logic and a thin binary. `src/main.rs` only forwards the process arguments to `isanager::run` and returns its `ExitCode`. Planned modules (created by the part that needs them):
+
+| Module | Part |
+|---|---|
+| `cli.rs` | 1. clap derive, lowercasing |
+| `settings.rs`, `logging.rs` | 0, 2. config dir (D1), `.env`, `LOG_LEVEL`, stderr logger |
+| `config.rs` | 3. YAML loading, typed `Service` model |
+| `validate.rs` | 4. ordered rules as a `ValidationError` enum |
+| `targets.rs` | 5. target resolution |
+| `expand.rs` | 6. `${VAR}` expansion with an injected env lookup |
+| `runner/mod.rs`, `runner/system.rs` | 7. `Runner` trait (the docker seam) and the real implementation |
+| `commands/compose.rs`, `commands/logs.rs`, `commands/status/` | 8, 9, 10 |
+| `app.rs` | 11. dispatch and exit codes (D11) |
+
+### Testing docker without docker
+
+- **Unit tests:** the `Runner` trait has one method per spawn mode: merged streamed output (7a), attached terminal (7b), captured stdout and stderr (10a). A `FakeRunner` records `(cwd, argv)` and returns scripted results. Logic around spawning (trimming, debug vs error logging, update sequencing, status error rows) lives above the trait in pure functions.
+- **End to end tests** (`tests/cli.rs`): a POSIX shell fake at `tests/fixtures/bin/docker` is put first on `PATH` for the spawned binary. It records cwd and argv to a log file, and its output and exit code are driven by `FAKE_DOCKER_*` env vars. Each test gets its own temporary config dir via `ISANAGER_CONFIG_DIR`.
+- Never run the real `docker` (it is denied in `.claude/settings.json`).
+
+## Conventions
+
+- Errors are typed enums with `thiserror`, one per domain. No `anyhow`. `ValidationError` variants display the exact Python messages.
+- Library code never panics: `unwrap`, `expect` and `panic!` are denied by clippy outside tests. `unsafe` is denied.
+- User facing messages are copied verbatim from the Python code unless `DECISIONS.md` says otherwise.
+- Never mutate the process environment in tests (`std::env::set_var` is `unsafe` in Rust 2024). Pass an env lookup into the code under test, or set env on the spawned `Command`.
+- Port Python tests as table driven tests, one row per Python case, so the mapping stays checkable.
+- Every new dependency must pass `cargo deny check`. Prefer the standard library when it is enough.
+- Commit `Cargo.lock`.
+- GitHub Actions are pinned to a commit SHA with a `# vX.Y.Z` comment (Dependabot keeps both up to date). Resolve SHAs with `gh api`, never guess them.
+- Docs and comments in UK English.
+
+## Workflow for every part
+
+1. Create a branch `part/NN-short-name` (e.g. `part/01-cli-parsing`) from an up to date `main`. One part per branch.
+2. Port the relevant Python tests first, see them fail, then implement.
+3. Run the full quality gate. Only when it passes, tick the part in the `RUST_MIGRATION.md` checklist on the same branch.
+4. Commit, push and open a PR. Then run `/code-review high <PR number> --comment`.
+5. Fix the findings you agree with. Reply on the PR to the ones you do not agree with, giving the reason. Push again.
+6. Check that CI is green on the PR (`gh pr checks <PR number>`).
+7. Never merge. The owner reviews and merges.
+
+Decisions taken during a part that change behaviour compared with Python go into `DECISIONS.md` in the same PR, after the owner confirms them.

@@ -1,0 +1,6 @@
+# Pinned toolchain, used locally and by every CI job.
+# Bump together with `rust-version` in Cargo.toml.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "llvm-tools"]
+profile = "minimal"

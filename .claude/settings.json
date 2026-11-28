@@ -11,6 +11,7 @@
       "Bash(cargo tree:*)",
       "Bash(cargo doc:*)",
       "Bash(cargo llvm-cov:*)",
+      "Bash(cargo cov:*)",
       "Bash(cargo deny:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr diff:*)",
