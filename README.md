@@ -73,20 +73,26 @@ services:
 ```
 
 - `code` and `group` are matched case insensitively, so `isanager up Gitea` finds `gitea`. Output keeps the text as written.
-- **Use absolute paths.** A relative `path` is resolved against the directory you run isanager from, not against the config directory, so it can point at a different folder each time ([docs/decisions.md](docs/decisions.md) D15).
-- A path can contain `${VAR}`, replaced with the value of the environment variable `VAR`. Variable names use ASCII letters, digits and underscores. A variable that is not set fails that service with `environment variable 'VAR' is required, used in '<path>'` (in `status`, an error row `missing env var VAR`), and the other services still run.
+- A path can contain `${VAR}` or `$VAR`, replaced with the value of the environment variable `VAR`. Variable names use ASCII letters, digits and underscores (for `$VAR`, not starting with a digit). A variable that is not set fails that service with `environment variable 'VAR' is required, used in '<path>'` (in `status`, an error row `missing env var VAR`), and the other services still run.
+- After expansion, an **absolute path** is used as it is. A **relative path** starts from `base_dir` in `isanager.ini` when it is set (see below), and otherwise from the directory you run isanager from, so without `base_dir` it can point at a different folder each time ([docs/decisions.md](docs/decisions.md) D15).
+- When a service folder is not found, `level = debug` shows the full path isanager tried and what it was resolved from.
 - The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([docs/decisions.md](docs/decisions.md) D21).
 
 ### `isanager.ini`
 
-Optional. Only sets the log level:
+Optional. Sets the log level and the base folder of relative service paths:
 
 ```ini
 [logging]
 level = error
+
+[services]
+base_dir = ${SERVICES_DIR}
 ```
 
-`level` is one of `error` (the default), `warning`, `info` or `debug`. Logs go to stderr. Lines starting with `;` or `#` are comments. A line isanager cannot read is skipped with a warning.
+- `level` is one of `error` (the default), `warning`, `info` or `debug`. Logs go to stderr.
+- `base_dir` is where relative service paths start. It can use `${VAR}` and `$VAR` like a service path, and must be absolute once expanded, otherwise isanager stops with exit code 2. Without it (or empty), relative paths start from the current directory. With `base_dir = /var/docker`, `path: metube` means `/var/docker/metube` and `path: /srv/metube` stays `/srv/metube`.
+- Lines starting with `;` or `#` are comments. A line isanager cannot read is skipped with a warning.
 
 ## Usage
 
@@ -149,15 +155,11 @@ gitea      -      down             0/1
 
 ## Migrating from the Python version
 
-1. Move `config.yaml` to the config directory (see [Configuration](#configuration)) and make every `path` absolute.
+1. Move `config.yaml` to the config directory (see [Configuration](#configuration)). Make every `path` absolute, or set `base_dir` in `isanager.ini` to the folder relative paths should start from.
 2. Replace `.env` with `isanager.ini`: `LOG_LEVEL=debug` becomes `level = debug` under `[logging]`. isanager no longer reads `.env` or the `LOG_LEVEL` environment variable. Variables used in `${VAR}` paths must now be set in the real environment.
 3. Remove the `isanager()` function from your `.zshrc` or `.bashrc`, open a new shell, and check with `type isanager` that it points to the installed binary.
 
 Every other difference is listed in [docs/decisions.md](docs/decisions.md).
-
-## Known limitations
-
-- Relative service paths resolve against the current directory, not the config directory ([docs/decisions.md](docs/decisions.md) D15). Use absolute paths.
 
 ## Development
 

@@ -60,7 +60,11 @@ pub struct ServiceStatus<'a> {
 
 /// Runs [`PS`] for every service, at most [`MAX_PARALLEL`] at a time, and
 /// returns one entry per service in the order given.
-pub fn collect<'a>(runner: &dyn Runner, services: &[&'a Service]) -> Vec<ServiceStatus<'a>> {
+pub fn collect<'a>(
+    runner: &dyn Runner,
+    services: &[&'a Service],
+    base_dir: Option<&Path>,
+) -> Vec<ServiceStatus<'a>> {
     let log = |level: Level, message: &str| log::log!(level, "{message}");
     collect_with(
         services,
@@ -68,6 +72,7 @@ pub fn collect<'a>(runner: &dyn Runner, services: &[&'a Service]) -> Vec<Service
         &|service| {
             probe(
                 service,
+                base_dir,
                 |name| std::env::var_os(name),
                 &|cwd, argv| runner.captured(cwd, argv),
                 &log,
@@ -128,9 +133,11 @@ fn collect_with<'a>(
 }
 
 /// Python's `service_status` for one service, with the env lookup, the
-/// docker call and the log sink injected.
+/// docker call and the log sink injected. A path that is not found also logs
+/// its resolution at debug (`docs/decisions.md` D28).
 fn probe<F>(
     service: &Service,
+    base_dir: Option<&Path>,
     lookup: F,
     captured: &dyn Fn(&Path, &[&str]) -> io::Result<Captured>,
     log: &dyn Fn(Level, &str),
@@ -140,9 +147,19 @@ where
 {
     // Validation guarantees a path. Without one nothing is found.
     let path = service.path.as_deref().unwrap_or_default();
-    let cwd = runner::resolve_cwd(path, lookup).map_err(|err| match err {
-        CwdError::MissingVar(ExpandError::MissingVar { name, .. }) => StatusError::MissingVar(name),
-        CwdError::NotADirectory(path) => StatusError::PathNotFound(path),
+    let cwd = runner::resolve_cwd(path, base_dir, lookup).map_err(|err| {
+        if let Some(detail) = err.detail() {
+            log(
+                Level::Debug,
+                &format!("[{}] {detail}", service.display_name()),
+            );
+        }
+        match err {
+            CwdError::MissingVar(ExpandError::MissingVar { name, .. }) => {
+                StatusError::MissingVar(name)
+            }
+            CwdError::NotADirectory { resolved, .. } => StatusError::PathNotFound(resolved),
+        }
     })?;
     let output =
         captured(&cwd, PS).map_err(|err| StatusError::CannotRun(runner::cannot_run(PS, &err)))?;
@@ -227,6 +244,7 @@ mod tests {
         let logged = RefCell::new(Vec::new());
         let result = probe(
             service,
+            None,
             no_env,
             &|_, _| {
                 *calls.borrow_mut() += 1;
@@ -252,27 +270,45 @@ mod tests {
             path: None,
             ..service("a", "")
         };
+        // A path that is not found also logs its resolution (D28).
+        let detail = |path: &Path| {
+            vec![(
+                Level::Debug,
+                format!(
+                    "[a] path not found: '{}' resolved to {}",
+                    path.display(),
+                    path.display()
+                ),
+            )]
+        };
         let rows = [
             (
                 service("a", "${NOPE}/app"),
                 "missing env var NOPE".to_owned(),
+                Some(Logged::new()),
             ),
             (
                 service("a", file.to_str().unwrap()),
                 format!("path not found: {}", file.display()),
+                Some(detail(&file)),
             ),
             (
                 service("a", missing.to_str().unwrap()),
                 format!("path not found: {}", missing.display()),
+                Some(detail(&missing)),
             ),
             // Validation guarantees a path; without one nothing is found.
-            (no_path, "path not found: ".to_owned()),
+            // Its debug line depends on the current directory, so only the
+            // row is checked.
+            (no_path, "path not found: ".to_owned(), None),
         ];
-        for (index, (service, message)) in rows.iter().enumerate() {
+        for (index, (service, message, expected_log)) in rows.iter().enumerate() {
             let (result, calls, logged) = run_probe(service, &|| Ok(output(true, "", "")));
             assert_eq!(result, Err(message.clone()), "row {}", index + 1);
             assert_eq!(calls, 0, "row {}", index + 1);
-            assert_eq!(logged, Logged::new(), "row {}", index + 1);
+            if let Some(expected_log) = expected_log {
+                assert_eq!(&logged, expected_log, "row {}", index + 1);
+            }
         }
     }
 
@@ -395,6 +431,7 @@ mod tests {
         let calls = RefCell::new(Vec::new());
         let result = probe(
             &service("a", "${BASE}"),
+            None,
             |name| (name == "BASE").then(|| OsString::from(&base)),
             &|cwd, argv| {
                 calls.borrow_mut().push((cwd.to_owned(), argv.join(" ")));
@@ -533,7 +570,7 @@ mod tests {
             Response::captured(false, "", "boom\n"),
             Response::captured(false, "", "boom\n"),
         ]);
-        let rows = collect(&runner, &refs);
+        let rows = collect(&runner, &refs, None);
         let results: Vec<_> = rows
             .iter()
             .map(|row| row.result.clone().map_err(|err| err.to_string()))
@@ -552,7 +589,7 @@ mod tests {
         assert_eq!(runner.calls(), vec![call.clone(), call]);
 
         let runner = FakeRunner::new([Response::captured(true, "[]", "")]);
-        let rows = collect(&runner, &refs[..1]);
+        let rows = collect(&runner, &refs[..1], None);
         assert_eq!(
             rows,
             vec![ServiceStatus {

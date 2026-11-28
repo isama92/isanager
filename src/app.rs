@@ -8,6 +8,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 use crate::cli::{self, Cli, Command};
@@ -68,7 +69,14 @@ where
         stdout.is_terminal(),
         std::env::var_os("NO_COLOR").as_deref(),
     );
-    let ok = dispatch(&cli, &services, &SystemRunner, &mut stdout.lock(), color);
+    let ok = dispatch(
+        &cli,
+        &services,
+        settings.base_dir.as_deref(),
+        &SystemRunner,
+        &mut stdout.lock(),
+        color,
+    );
     log::debug!("isanager finished");
     exit_code(ok)
 }
@@ -78,7 +86,7 @@ fn start<F>(lookup: F) -> Result<settings::Settings, settings::SettingsError>
 where
     F: Fn(&str) -> Option<OsString>,
 {
-    let settings = settings::load(&settings::config_dir(lookup)?)?;
+    let settings = settings::load(&settings::config_dir(&lookup)?, &lookup)?;
     logging::init(settings.log_level);
     for ignored in &settings.ignored {
         logging::warn_always(module_path!(), &ignored.to_string());
@@ -86,6 +94,9 @@ where
     log::info!("isanager started");
     if let Some(path) = &settings.loaded_from {
         log::debug!("{} loaded", path.display());
+    }
+    if let Some(dir) = &settings.base_dir {
+        log::debug!("base_dir: {}", dir.display());
     }
     Ok(settings)
 }
@@ -96,6 +107,7 @@ where
 fn dispatch(
     cli: &Cli,
     services: &[&Service],
+    base_dir: Option<&Path>,
     runner: &dyn Runner,
     out: &mut dyn Write,
     color: bool,
@@ -105,10 +117,10 @@ fn dispatch(
         Command::Down => ComposeCommand::Down,
         Command::Update => ComposeCommand::Update,
         Command::Recreate => ComposeCommand::Recreate,
-        Command::Logs => return logs::run(runner, services, cli.follow),
-        Command::Status => return status::run(runner, services, out, color),
+        Command::Logs => return logs::run(runner, services, base_dir, cli.follow),
+        Command::Status => return status::run(runner, services, base_dir, out, color),
     };
-    compose::run(runner, compose, services, out)
+    compose::run(runner, compose, services, base_dir, out)
 }
 
 /// 0 when the command succeeded, 1 when it did not (D11).
@@ -158,7 +170,14 @@ mod tests {
         let service = service(dir.path().to_str().unwrap());
         let runner = FakeRunner::new(responses);
         let mut out = Vec::new();
-        let ok = dispatch(&cli(command, follow), &[&service], &runner, &mut out, color);
+        let ok = dispatch(
+            &cli(command, follow),
+            &[&service],
+            None,
+            &runner,
+            &mut out,
+            color,
+        );
         for (cwd, _) in runner.calls() {
             assert_eq!(cwd, dir.path(), "{command:?}");
         }

@@ -8,6 +8,7 @@
 //! summary line on stdout (D10).
 
 use std::io::Write;
+use std::path::Path;
 
 use log::Level;
 
@@ -96,12 +97,13 @@ pub fn run(
     runner: &dyn Runner,
     command: ComposeCommand,
     services: &[&Service],
+    base_dir: Option<&Path>,
     out: &mut dyn Write,
 ) -> bool {
     let outcome = run_with(
         command,
         services,
-        &mut |path, argv| runner::execute(runner, path, argv),
+        &mut |path, argv| runner::execute(runner, path, base_dir, argv),
         &mut |level, message| log::log!(level, "{message}"),
     );
     let _ = writeln!(out, "{}", outcome.summary());
@@ -478,7 +480,7 @@ mod tests {
         b.path = Some(two.path().to_str().unwrap().to_owned());
         let runner = FakeRunner::new([Response::ok(&[]), Response::failed(&["boom"])]);
         let mut out = Vec::new();
-        let ok = run(&runner, ComposeCommand::Up, &[&a, &b], &mut out);
+        let ok = run(&runner, ComposeCommand::Up, &[&a, &b], None, &mut out);
         assert!(!ok);
         assert_eq!(String::from_utf8(out).unwrap(), "1 ok, 1 failed: Bravo\n");
         let argv: Vec<String> = UP.iter().map(|arg| (*arg).to_owned()).collect();
@@ -492,7 +494,7 @@ mod tests {
 
         let runner = FakeRunner::new([]);
         let mut out = Vec::new();
-        assert!(run(&runner, ComposeCommand::Down, &[&a], &mut out));
+        assert!(run(&runner, ComposeCommand::Down, &[&a], None, &mut out));
         assert_eq!(String::from_utf8(out).unwrap(), "1 ok\n");
     }
 }

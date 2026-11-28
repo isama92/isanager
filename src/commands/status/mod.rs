@@ -17,6 +17,7 @@ pub mod table;
 
 use std::ffi::OsStr;
 use std::io::{self, Write};
+use std::path::Path;
 
 use log::Level;
 
@@ -37,10 +38,16 @@ pub fn use_color(is_terminal: bool, no_color: Option<&OsStr>) -> bool {
 /// Runs `status` on `services` with `runner`, logs as Python does and
 /// writes the table to `out`. Reports whether every service has a state and
 /// the table was written or its reader went away (`docs/decisions.md` D11, D27).
-pub fn run(runner: &dyn Runner, services: &[&Service], out: &mut dyn Write, color: bool) -> bool {
+pub fn run(
+    runner: &dyn Runner,
+    services: &[&Service],
+    base_dir: Option<&Path>,
+    out: &mut dyn Write,
+    color: bool,
+) -> bool {
     run_with(
         services,
-        |services| collect::collect(runner, services),
+        |services| collect::collect(runner, services, base_dir),
         out,
         color,
         &mut |level, message| log::log!(level, "{message}"),
@@ -256,7 +263,7 @@ mod tests {
             "",
         )]);
         let mut out = Vec::new();
-        assert!(run(&runner, &[&a], &mut out, true));
+        assert!(run(&runner, &[&a], None, &mut out, true));
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "\x1b[1mNAME  GROUP  STATUS  HEALTH  CONTAINERS  UPTIME\x1b[0m\n\
