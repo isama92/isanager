@@ -285,7 +285,7 @@ mod tests {
             failed: &'static [&'static str],
             prune_failed: bool,
         }
-        let rows = vec![
+        let rows = [
             // Pull fails: no recreate, nothing recreated, no prune.
             Row {
                 codes: &["a"],

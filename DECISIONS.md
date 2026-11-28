@@ -87,7 +87,7 @@ Exit codes used below are defined in D11.
 - **Rust:** after `up`, `down`, `update` and `recreate`, a summary line is always printed to stdout, for example `3 ok, 2 failed: foo, bar` or `1 ok`. Services are listed by display name.
   - When every service failed it reads `0 ok, 2 failed: foo, bar`. Failed services are listed in run order.
   - A failed prune (D9) is not part of the summary. Its own error line reports it.
-  - In `update`, a service counts as ok only when both `pull` and `up -d --force-recreate` succeeded (D8). No extra line is logged when the recreate is skipped, because the failing pull's output is already shown (added in Part 8).
+  - In `update`, a service counts as ok only when both `pull` and `up -d --force-recreate` succeeded (D8). As in Python for every command, no extra line says which step failed: the failing step's output is dumped at error if it printed any (Part 7a), `[<name>] command failed` is logged at debug, and the summary names the service (added in Part 8).
 - **Parts:** 8.
 
 ## D11. Exit codes
