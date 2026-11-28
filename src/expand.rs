@@ -108,26 +108,41 @@ mod tests {
         }
     }
 
+    /// Expected outcome of a Python row: the expanded path, or the missing
+    /// variable's name and the full message.
+    type Outcome<'a> = Result<&'a str, (&'a str, &'a str)>;
+
     /// One row per test in `tests/test_helpers.py`, in the same order.
     #[test]
     fn python_test_helpers() {
-        // 1. test_replace_env_vars
-        check_ok(&[(
-            &[("ISANAGER_TEST_BASE", "/srv")],
-            "${ISANAGER_TEST_BASE}/app",
-            "/srv/app",
-        )]);
-        // 2. test_replace_env_vars_missing: the name and the exact message.
-        let err = expand("${ISANAGER_TEST_MISSING}/app", lookup(&[]));
-        let name = err
-            .as_ref()
-            .err()
-            .map(|ExpandError::MissingVar { name, .. }| name.as_str());
-        assert_eq!(name, Some("ISANAGER_TEST_MISSING"));
-        assert_eq!(
-            err.map_err(|e| e.to_string()),
-            Err("environment variable 'ISANAGER_TEST_MISSING' is required, used in '${ISANAGER_TEST_MISSING}/app'".to_owned())
-        );
+        let rows: &[(Env, &str, Outcome)] = &[
+            // 1. test_replace_env_vars
+            (
+                &[("ISANAGER_TEST_BASE", "/srv")],
+                "${ISANAGER_TEST_BASE}/app",
+                Ok("/srv/app"),
+            ),
+            // 2. test_replace_env_vars_missing
+            (
+                &[],
+                "${ISANAGER_TEST_MISSING}/app",
+                Err((
+                    "ISANAGER_TEST_MISSING",
+                    "environment variable 'ISANAGER_TEST_MISSING' is required, used in '${ISANAGER_TEST_MISSING}/app'",
+                )),
+            ),
+        ];
+        for (index, (env, input, expected)) in rows.iter().enumerate() {
+            let got = expand(input, lookup(env));
+            let got = got.as_ref().map(|path| path.to_str()).map_err(|err| {
+                let ExpandError::MissingVar { name, .. } = err;
+                (name.as_str(), err.to_string())
+            });
+            let expected = expected
+                .map(Some)
+                .map_err(|(name, message)| (name, message.to_owned()));
+            assert_eq!(got, expected, "row {}: {input:?}", index + 1);
+        }
     }
 
     #[test]
