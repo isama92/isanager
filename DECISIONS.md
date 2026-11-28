@@ -123,3 +123,12 @@ Exit codes used below are defined in D11.
 - **Mitigation now:** README and `config.yaml.example` use and recommend absolute paths (Part 12).
 - **Recommended fix later:** resolve relative paths against the config dir, or reject relative paths at load time (exit 2).
 - **Parts:** 3, 6, 7, 10a, 12.
+
+## D16. Abbreviated long options
+
+- **Python:** argparse accepts any unambiguous prefix of a long option (`allow_abbrev` is on by default), so `--gr` means `--group`, `--a` means `--all` and `--no-f` means `--no-follow`. `RUST_MIGRATION.md` does not mention this.
+- **Choice:** fix.
+- **Rust:** only the full option names are accepted. A prefix such as `--gr` is a parse error (exit 2, D2).
+- **Why:** abbreviations are undocumented, and a prefix that works today can become ambiguous or change meaning when an option is added later.
+- **Confirmed:** by the project owner on 2026-11-28, while planning Part 1.
+- **Parts:** 1.

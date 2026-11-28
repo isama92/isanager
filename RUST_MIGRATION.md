@@ -375,7 +375,7 @@ Locally:
 
 Pure logic, no Docker needed:
 
-- [ ] Part 1. CLI parsing (`-g/-a/-f` and `--no-*`, lowercasing, parse error leading to "no command")
+- [x] Part 1. CLI parsing (`-g/-a/-f` and `--no-*`, lowercasing, parse error leading to "no command")
 - [ ] Part 2. `.env` loading (no override, feeds expansion and child env) and `LOG_LEVEL` logging to stderr
 - [ ] Part 3. `config.yaml` loading and service model (non string scalars, missing file handling)
 - [ ] Part 4. Validation, 10 ordered rules, `name` defaulting
