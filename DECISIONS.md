@@ -206,7 +206,11 @@ Exit codes used below are defined in D11.
 
 ## D23. No stdin for captured execution
 
-- **Python:** `execute` lets the docker child inherit stdin while its stdout and stderr go to a pipe that is read line by line. A Compose prompt such as `Volume "x" exists but doesn't match configuration in compose file. Recreate (data will be lost)? (y/N)` ends without a newline, so it is never shown, and docker waits for an answer: the run hangs with nothing on screen.
+- **Python:** `execute` lets the docker child inherit stdin while its stdout and stderr go to a pipe that is read line by line. Compose sees a terminal on stdin and asks `Volume "<name>" exists but doesn't match configuration in compose file. Recreate (data will be lost)?`. The question ends without a newline, so it is never shown, and docker waits for an answer: the run hangs with nothing on screen.
 - **Choice:** fix (confirmed by the owner on 2026-11-28 after the Part 7a review).
-- **Rust:** captured execution (Part 7a: `up`, `down`, `update`, `recreate`) gives the child an empty stdin (`/dev/null`). Compose cannot ask, so it fails or takes the default answer (for the volume prompt: no, the data is kept), and the service fails visibly through the output dump on failure (D22) instead of hanging. To answer such a prompt, run the docker command yourself in the service folder. Attached execution (Part 7b, `logs`) still inherits the terminal.
+- **Rust:**
+  - Captured execution (Part 7a: `up`, `down`, `update`, `recreate`) gives the child an empty stdin (`/dev/null`). Attached execution (Part 7b, `logs`) still inherits the terminal.
+  - With no terminal on stdin, Compose prints the question without a newline, reads nothing, answers no by itself and carries on: the old volume and its data are kept, the volume change is skipped, and the command exits 0. The question ends up glued to the next output line. Checked against the Compose source (`cmd/prompt/prompt.go`, `pkg/compose/reconcile.go`, where this volume question is the only prompt) and on Compose 5.8.1.
+  - So the skip is not silent, every output line containing `(data will be lost)?` logs a warning shown whatever the level (like the `isanager.ini` warnings, D20): `docker asked "<question>" and the answer was no: run "<command>" yourself in <path> to answer it`. The service still counts as successful.
+  - The detection relies on Compose's wording. If Compose rewords the question, the skip becomes silent again (shown only at debug), never a hang.
 - **Parts:** 7a.

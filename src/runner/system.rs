@@ -190,12 +190,14 @@ mod tests {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        // Dropping the handle after writing closes the pipe.
-        outer.stdin.take().unwrap().write_all(b"y\n").unwrap();
+        // Dropping the handle after writing closes the pipe. A write error
+        // means the inner run already exited: its output says why.
+        let _ = outer.stdin.take().unwrap().write_all(b"y\n");
         let out = outer.wait_with_output().unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success(), "{stdout}");
-        assert!(stdout.contains("1 passed"), "{stdout}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{stdout}{stderr}");
+        assert!(stdout.contains("1 passed"), "{stdout}{stderr}");
     }
 
     #[test]

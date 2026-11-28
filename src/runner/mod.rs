@@ -65,7 +65,9 @@ where
 /// `path` and reports whether it exited 0. Every output line is logged at
 /// debug as it arrives. On failure the whole output is logged once at error,
 /// unless debug already showed it. A path or spawn problem is logged at
-/// error and fails only this call (`DECISIONS.md` D7, D22).
+/// error and fails only this call (`DECISIONS.md` D7, D22). A Compose
+/// question answered no for lack of stdin is warned about whatever the
+/// level (D23).
 pub fn execute(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
     capture(
         runner,
@@ -73,12 +75,16 @@ pub fn execute(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
         argv,
         |name| std::env::var_os(name),
         log::log_enabled!(Level::Debug),
-        &mut |level, message| log::log!(level, "{message}"),
+        &mut |level, message| match level {
+            Level::Warn => crate::logging::warn_always(module_path!(), message),
+            level => log::log!(level, "{message}"),
+        },
     )
 }
 
 /// The logic of [`execute`], with the env lookup, the debug switch and the
-/// log sink injected.
+/// log sink injected. Entries at [`Level::Warn`] must be shown whatever the
+/// configured level.
 fn capture<F>(
     runner: &dyn Runner,
     path: &str,
@@ -98,27 +104,46 @@ where
         }
     };
     let mut output = Vec::new();
+    let mut declined = Vec::new();
     let result = runner.merged(&cwd, argv, &mut |raw| {
         let line = raw.trim_end_matches(is_python_space);
         if !line.is_empty() {
             log(Level::Debug, line);
             output.push(line.to_owned());
+            if let Some((question, _)) = line.split_once(DATA_LOSS_PROMPT) {
+                declined.push(format!("{question}{DATA_LOSS_PROMPT}"));
+            }
         }
     });
-    if result.as_ref().is_ok_and(|ok| *ok) {
-        return true;
+    let ok = result.as_ref().is_ok_and(|ok| *ok);
+    if !ok {
+        // Failed, or the output could not be read to the end: show what was
+        // collected, unless debug already showed it line by line.
+        if !debug_enabled && !output.is_empty() {
+            log(Level::Error, &output.join("\n"));
+        }
+        if let Err(err) = result {
+            let program = argv.first().copied().unwrap_or_default();
+            log(Level::Error, &format!("cannot run {program}: {err}"));
+        }
     }
-    // Failed, or the output could not be read to the end: show what was
-    // collected, unless debug already showed it line by line.
-    if !debug_enabled && !output.is_empty() {
-        log(Level::Error, &output.join("\n"));
+    for question in declined {
+        log(
+            Level::Warn,
+            &format!(
+                "docker asked \"{question}\" and the answer was no: run \"{}\" yourself in {} to answer it",
+                argv.join(" "),
+                cwd.display()
+            ),
+        );
     }
-    if let Err(err) = result {
-        let program = argv.first().copied().unwrap_or_default();
-        log(Level::Error, &format!("cannot run {program}: {err}"));
-    }
-    false
+    ok
 }
+
+/// The end of the only question Compose asks (volume config changed). With
+/// no stdin it prints the question without a newline and answers no itself
+/// (`DECISIONS.md` D23).
+const DATA_LOSS_PROMPT: &str = "(data will be lost)?";
 
 /// Whitespace as Python's `str.rstrip()` sees it: Unicode `White_Space`
 /// plus the ASCII separators U+001C to U+001F.
@@ -248,6 +273,61 @@ mod tests {
         }
     }
 
+    /// With no stdin, Compose answers its volume prompt with no by itself and
+    /// glues the question to the next line (seen on Compose 5.8.1). That is
+    /// warned about whatever the outcome and the level (D23).
+    #[test]
+    fn warns_on_declined_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        let question = "Volume \"app_data\" exists but doesn't match configuration in compose file. Recreate (data will be lost)?";
+        let glued = format!("{question} Container app-1 Running");
+        let warning = format!(
+            "docker asked \"{question}\" and the answer was no: run \"docker compose up -d\" yourself in {path} to answer it"
+        );
+        let warn = vec![(Level::Warn, warning)];
+        let rows: Vec<(Response, bool, bool, Logged)> = vec![
+            (
+                Response::ok(&[&glued]),
+                false,
+                true,
+                [debug(&[&glued]), warn.clone()].concat(),
+            ),
+            // The prompt as the last output, without a newline.
+            (
+                Response::ok(&["Network up", question]),
+                false,
+                true,
+                [debug(&["Network up", question]), warn.clone()].concat(),
+            ),
+            (
+                Response::failed(&[&glued]),
+                false,
+                false,
+                [debug(&[&glued]), error(&glued), warn.clone()].concat(),
+            ),
+            (
+                Response::failed(&[&glued]),
+                true,
+                false,
+                [debug(&[&glued]), warn.clone()].concat(),
+            ),
+            // Two volumes, two warnings.
+            (
+                Response::ok(&[&glued, &glued]),
+                false,
+                true,
+                [debug(&[&glued, &glued]), warn.clone(), warn.clone()].concat(),
+            ),
+        ];
+        for (index, (response, debug_enabled, want_ok, want_logged)) in rows.iter().enumerate() {
+            let runner = FakeRunner::new([response.clone()]);
+            let (ok, logged) = run(&runner, path, *debug_enabled);
+            assert_eq!(ok, *want_ok, "row {}", index + 1);
+            assert_eq!(&logged, want_logged, "row {}", index + 1);
+        }
+    }
+
     #[test]
     fn passes_expanded_cwd_and_argv() {
         let dir = tempfile::tempdir().unwrap();
@@ -347,9 +427,15 @@ mod tests {
     fn execute_wrapper() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_str().unwrap();
-        let runner = FakeRunner::new([Response::ok(&["a"]), Response::failed(&["b"])]);
+        let runner = FakeRunner::new([
+            Response::ok(&["a"]),
+            Response::failed(&["b"]),
+            // Goes through the always shown warning (written to stderr).
+            Response::ok(&["Recreate (data will be lost)?"]),
+        ]);
         assert!(execute(&runner, path, ARGV));
         assert!(!execute(&runner, path, ARGV));
-        assert_eq!(runner.calls().len(), 2);
+        assert!(execute(&runner, path, ARGV));
+        assert_eq!(runner.calls().len(), 3);
     }
 }
