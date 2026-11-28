@@ -2,12 +2,12 @@
 
 use std::io::{self, BufRead, BufReader};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use super::Runner;
 
-/// Spawns real processes. The child inherits stdin and the environment of
-/// isanager (`DECISIONS.md` D20).
+/// Spawns real processes. The child inherits the environment of isanager
+/// (`DECISIONS.md` D20).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemRunner;
 
@@ -24,6 +24,9 @@ impl Runner for SystemRunner {
             command
                 .args(rest)
                 .current_dir(cwd)
+                // Its output goes to the pipe, so a prompt would be invisible
+                // while docker waits for an answer: give it no stdin (D23).
+                .stdin(Stdio::null())
                 .stdout(writer.try_clone()?)
                 .stderr(writer);
             command.spawn()?
@@ -77,6 +80,7 @@ pub fn split_lines(mut reader: impl BufRead, on_line: &mut dyn FnMut(&str)) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     fn collect(argv: &[&str], cwd: &Path) -> (io::Result<bool>, Vec<String>) {
         let mut lines = Vec::new();
@@ -161,6 +165,37 @@ mod tests {
         let (result, lines) = sh("echo bad >&2; exit 3", dir.path());
         assert!(!result.unwrap());
         assert_eq!(lines, ["bad"]);
+    }
+
+    /// The child gets an empty stdin, never isanager's (`DECISIONS.md` D23),
+    /// so a prompt fails fast instead of waiting for an answer nobody can
+    /// see. Tests may already run with stdin on `/dev/null`, so this test
+    /// re-runs itself in a process whose stdin offers the answer `y`.
+    #[test]
+    fn stdin_is_empty() {
+        const INNER: &str = "ISANAGER_TEST_STDIN_INNER";
+        if std::env::var_os(INNER).is_some() {
+            let dir = tempfile::tempdir().unwrap();
+            let script = "if read answer; then echo \"answered $answer\"; else echo eof; fi";
+            let (result, lines) = sh(script, dir.path());
+            assert!(result.unwrap());
+            assert_eq!(lines, ["eof"]);
+            return;
+        }
+        let mut outer = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "runner::system::tests::stdin_is_empty"])
+            .env(INNER, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Dropping the handle after writing closes the pipe.
+        outer.stdin.take().unwrap().write_all(b"y\n").unwrap();
+        let out = outer.wait_with_output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{stdout}");
+        assert!(stdout.contains("1 passed"), "{stdout}");
     }
 
     #[test]

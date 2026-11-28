@@ -24,6 +24,7 @@ use crate::expand::{ExpandError, expand};
 pub trait Runner {
     /// Runs `argv` in `cwd` with stdout and stderr merged into one stream
     /// (Part 7a), calling `on_line` with each raw line as it arrives.
+    /// The child gets no stdin (`DECISIONS.md` D23).
     ///
     /// # Errors
     ///

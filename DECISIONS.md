@@ -203,3 +203,10 @@ Exit codes used below are defined in D11.
 - Output that is not UTF-8 is decoded lossily: invalid bytes become U+FFFD and the run continues.
 - `\n`, `\r\n` and a lone `\r` all end a line, as with Python's universal newlines (parity, listed here because it is easy to miss).
 - **Parts:** 7a, 10a.
+
+## D23. No stdin for captured execution
+
+- **Python:** `execute` lets the docker child inherit stdin while its stdout and stderr go to a pipe that is read line by line. A Compose prompt such as `Volume "x" exists but doesn't match configuration in compose file. Recreate (data will be lost)? (y/N)` ends without a newline, so it is never shown, and docker waits for an answer: the run hangs with nothing on screen.
+- **Choice:** fix (confirmed by the owner on 2026-11-28 after the Part 7a review).
+- **Rust:** captured execution (Part 7a: `up`, `down`, `update`, `recreate`) gives the child an empty stdin (`/dev/null`). Compose cannot ask, so it fails or takes the default answer (for the volume prompt: no, the data is kept), and the service fails visibly through the output dump on failure (D22) instead of hanging. To answer such a prompt, run the docker command yourself in the service folder. Attached execution (Part 7b, `logs`) still inherits the terminal.
+- **Parts:** 7a.
