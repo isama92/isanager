@@ -85,9 +85,9 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 4. Commit, push and open a PR assigned to the owner (`gh pr create --assignee @me`).
 5. Get two reviews:
    - run `/code-review high <PR number> --comment`
-   - post a PR comment with exactly `@coderabbitai review` (the repository has fewer than 10 stars, so CodeRabbit only reviews on request), then wait for its review by checking the PR with `gh` about once a minute. After about 15 minutes without a review, stop waiting and say so in the summary.
+   - CodeRabbit reviews automatically when the PR is opened: do not request it. Wait for its review by checking the PR with `gh` about once a minute. Only if nothing has arrived after about 15 minutes, post a PR comment with exactly `@coderabbitai review` once, and if that brings nothing either, say so in the summary.
 6. Handle both reviews the same way: fix the findings you agree with, reply on the PR to the ones you do not agree with giving the reason, and resolve the threads you addressed. The rulesets require every conversation to be resolved before merging. Push again.
-7. After pushing fixes, request one more CodeRabbit round with `@coderabbitai review`. At most two CodeRabbit rounds per PR: list whatever is still open after that in the summary for the owner to decide.
+7. CodeRabbit's free plan allows one review per hour, so there is one CodeRabbit round per PR. After pushing fixes, do not request or wait for another CodeRabbit review: it reviews the new commits by itself once its allowance is back. Say in the summary which CodeRabbit findings were fixed after its review, so the owner can check them or wait for its follow-up review before merging.
 8. Check that CI is green on the PR (`gh pr checks <PR number>`).
 9. Never merge, and never post `@coderabbitai approve` or `@coderabbitai resolve`. The owner reviews and merges.
 
