@@ -1,4 +1,4 @@
-# Used by .github/workflows/release-plz.yml (disabled until Part 13).
+# Used by .github/workflows/release-plz.yml.
 [workspace]
 # Cut a git tag and a GitHub release for every version bump. The release
 # event triggers the binary build in release.yml.

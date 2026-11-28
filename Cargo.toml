@@ -6,7 +6,10 @@ rust-version = "1.100"
 description = "Manage your docker compose services"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/isama92/isanager"
-publish = false
+# Publishing to crates.io is disabled in .github/release-plz.toml
+# (publish = false), NOT here: `publish = false` in this manifest makes
+# release-plz skip the git tag and GitHub release (it only tags publishable
+# crates). Keep the manifest publishable.
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }

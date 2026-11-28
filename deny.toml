@@ -27,9 +27,12 @@ confidence-threshold = 0.8
 # Don't warn about allowed licences no dependency uses (yet).
 unused-allowed-license = "allow"
 
-[licenses.private]
-# Skip this project's own crate (publish = false in Cargo.toml).
-ignore = true
+# This project's own licence. Scoped to the crate, so dependencies still need
+# a permissive licence. Needed because Cargo.toml has no `publish = false`
+# (release-plz), so cargo-deny checks the crate itself.
+[[licenses.exceptions]]
+crate = "isanager"
+allow = ["GPL-3.0-or-later"]
 
 [bans]
 multiple-versions = "warn"

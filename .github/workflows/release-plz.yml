@@ -4,22 +4,14 @@ name: Release-plz
 # once it is merged, creates the `vX.Y.Z` tag and GitHub release that
 # release.yml builds.
 #
-# DISABLED until the migration is finished (RUST_MIGRATION.md, Part 13).
-# Only `workflow_dispatch` is active. Before uncommenting the `push` trigger:
-# - add the RELEASE_PLZ_TOKEN secret (a PAT or App token: a release made with
-#   GITHUB_TOKEN would not trigger release.yml or CI),
-# - use Conventional Commit titles for squash merges (`feat: ...`, `fix: ...`),
-# - remove `publish = false` from Cargo.toml: release-plz only tags
-#   publishable crates. Publishing to crates.io stays off through
-#   .github/release-plz.toml.
-# - in the same change, add a crate scoped exception to deny.toml
-#   ([[licenses.exceptions]] crate = "isanager", allow = ["GPL-3.0-or-later"]):
-#   without `publish = false` the crate is no longer private, cargo-deny checks
-#   its own licence, and the required cargo-deny check fails.
+# Needs the RELEASE_PLZ_TOKEN secret (a fine-grained PAT): a release made with
+# GITHUB_TOKEN would not trigger release.yml or CI. The next version comes
+# from Conventional Commit messages (`feat: ...`, `fix: ...`), i.e. the squash
+# merge titles. Cargo.toml must stay publishable (no `publish = false`).
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-  # push:
-  #   branches: [main]
 
 permissions:
   contents: write
