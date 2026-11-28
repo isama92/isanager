@@ -1,0 +1,253 @@
+//! The entry point: parsing, settings, config, validation, dispatch and exit
+//! codes (`RUST_MIGRATION.md` Part 11).
+//!
+//! Mirrors `main()` in the Python `main.py`, with the order and exit codes
+//! of `DECISIONS.md` D2, D3 and D11. Python's `unknown command` branch has
+//! no equivalent: [`Command`] is a closed enum and [`dispatch`] matches it
+//! exhaustively.
+
+use std::ffi::OsString;
+use std::io::{self, IsTerminal, Write};
+use std::process::ExitCode;
+
+use crate::cli::{self, Cli, Command};
+use crate::commands::compose::{self, ComposeCommand};
+use crate::commands::{logs, status};
+use crate::config::{self, Service};
+use crate::runner::Runner;
+use crate::runner::system::SystemRunner;
+use crate::{logging, settings, targets, validate};
+
+/// Runs the CLI with the given arguments (including the program name).
+///
+/// Help and version exit 0, parse errors exit 2 (D2). The CLI is parsed
+/// before the settings file is read, so help never depends on it (D3).
+/// Settings errors, a missing or malformed `config.yaml` (D4) and a command
+/// line that fails validation exit 2. Otherwise the command runs on the
+/// resolved services and the run exits 0 when it succeeded, 1 when it did
+/// not (D11).
+pub fn run<I>(args: I) -> ExitCode
+where
+    I: IntoIterator<Item = OsString>,
+{
+    let cli = match cli::parse(args) {
+        Ok(cli) => cli,
+        Err(err) => {
+            // clap prints help and version to stdout and errors to stderr.
+            // A failed write (e.g. a closed pipe) must not turn into a panic.
+            let _ = err.print();
+            return ExitCode::from(u8::try_from(err.exit_code()).unwrap_or(2));
+        }
+    };
+    let settings = match start(|name| std::env::var_os(name)) {
+        Ok(settings) => settings,
+        Err(err) => {
+            // No logger yet: the level is unknown. Write errors are ignored.
+            let _ = writeln!(io::stderr(), "{err}");
+            return ExitCode::from(2);
+        }
+    };
+    let config_path = settings.config_dir.join(config::CONFIG_FILE);
+    log::debug!("loading {}", config_path.display());
+    let config = match config::load(&settings.config_dir) {
+        Ok(config) => config,
+        Err(err) => {
+            log::error!("{err}");
+            return ExitCode::from(2);
+        }
+    };
+    log::debug!("{} loaded", config_path.display());
+    if let Err(err) = validate::validate(&cli, &config) {
+        log::error!("{err}");
+        return ExitCode::from(2);
+    }
+    log::debug!("arguments loaded");
+    let services = targets::resolve(&cli, &config);
+    let stdout = io::stdout();
+    let color = status::use_color(
+        stdout.is_terminal(),
+        std::env::var_os("NO_COLOR").as_deref(),
+    );
+    let ok = dispatch(&cli, &services, &SystemRunner, &mut stdout.lock(), color);
+    log::debug!("isanager finished");
+    exit_code(ok)
+}
+
+/// Resolves the config dir, loads the settings file and installs the logger.
+fn start<F>(lookup: F) -> Result<settings::Settings, settings::SettingsError>
+where
+    F: Fn(&str) -> Option<OsString>,
+{
+    let settings = settings::load(&settings::config_dir(lookup)?)?;
+    logging::init(settings.log_level);
+    for ignored in &settings.ignored {
+        logging::warn_always(module_path!(), &ignored.to_string());
+    }
+    log::info!("isanager started");
+    if let Some(path) = &settings.loaded_from {
+        log::debug!("{} loaded", path.display());
+    }
+    Ok(settings)
+}
+
+/// Runs `cli.command` on `services` with `runner`. The summary line of the
+/// compose commands and the `status` table go to `out`; `color` only
+/// applies to the table. Reports whether the command succeeded.
+fn dispatch(
+    cli: &Cli,
+    services: &[&Service],
+    runner: &dyn Runner,
+    out: &mut dyn Write,
+    color: bool,
+) -> bool {
+    let compose = match cli.command {
+        Command::Up => ComposeCommand::Up,
+        Command::Down => ComposeCommand::Down,
+        Command::Update => ComposeCommand::Update,
+        Command::Recreate => ComposeCommand::Recreate,
+        Command::Logs => return logs::run(runner, services, cli.follow),
+        Command::Status => return status::run(runner, services, out, color),
+    };
+    compose::run(runner, compose, services, out)
+}
+
+/// 0 when the command succeeded, 1 when it did not (D11).
+fn exit_code(ok: bool) -> ExitCode {
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runner::fake::{FakeRunner, Response};
+
+    /// A one service command line for `command`, as `cli::parse` builds it.
+    fn cli(command: Command, follow: bool) -> Cli {
+        Cli {
+            command,
+            targets: vec!["abc".to_owned()],
+            group: false,
+            all: false,
+            follow,
+        }
+    }
+
+    fn service(path: &str) -> Service {
+        Service {
+            code: Some("abc".to_owned()),
+            path: Some(path.to_owned()),
+            name: Some("abc".to_owned()),
+            group: None,
+        }
+    }
+
+    /// Dispatches `command` on one service in a real temp dir with a fake
+    /// runner answering `responses`. Returns the result, the argv of every
+    /// docker call and what was written to `out`.
+    fn drive(
+        command: Command,
+        follow: bool,
+        color: bool,
+        responses: Vec<Response>,
+    ) -> (bool, Vec<Vec<String>>, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let service = service(dir.path().to_str().unwrap());
+        let runner = FakeRunner::new(responses);
+        let mut out = Vec::new();
+        let ok = dispatch(&cli(command, follow), &[&service], &runner, &mut out, color);
+        for (cwd, _) in runner.calls() {
+            assert_eq!(cwd, dir.path(), "{command:?}");
+        }
+        let argvs = runner.calls().into_iter().map(|(_, argv)| argv).collect();
+        (ok, argvs, String::from_utf8(out).unwrap())
+    }
+
+    fn argvs(argvs: &[&str]) -> Vec<Vec<String>> {
+        argvs
+            .iter()
+            .map(|argv| argv.split(' ').map(str::to_owned).collect())
+            .collect()
+    }
+
+    #[test]
+    fn compose_commands() {
+        let rows: [(Command, &[&str]); 4] = [
+            (Command::Up, &["docker compose up -d"]),
+            (Command::Down, &["docker compose down"]),
+            (
+                Command::Recreate,
+                &["docker compose up -d --force-recreate"],
+            ),
+            (
+                Command::Update,
+                &[
+                    "docker compose pull",
+                    "docker compose up -d --force-recreate",
+                    "docker image prune -f",
+                ],
+            ),
+        ];
+        for (command, expected) in rows {
+            let (ok, calls, out) = drive(command, false, false, Vec::new());
+            assert!(ok, "{command:?}");
+            assert_eq!(calls, argvs(expected), "{command:?}");
+            assert_eq!(out, "1 ok\n", "{command:?}");
+
+            let (ok, calls, out) = drive(command, false, false, vec![Response::failed(&[])]);
+            assert!(!ok, "{command:?}");
+            assert_eq!(calls.len(), 1, "{command:?}");
+            assert_eq!(out, "0 ok, 1 failed: abc\n", "{command:?}");
+        }
+    }
+
+    #[test]
+    fn logs() {
+        let rows = [
+            (false, "docker compose logs", true),
+            (true, "docker compose logs -f", true),
+            (false, "docker compose logs", false),
+        ];
+        for (follow, argv, expected) in rows {
+            let response = if expected {
+                Response::ok(&[])
+            } else {
+                Response::failed(&[])
+            };
+            let (ok, calls, out) = drive(Command::Logs, follow, false, vec![response]);
+            assert_eq!(ok, expected, "{argv}");
+            assert_eq!(calls, argvs(&[argv]));
+            assert_eq!(out, "", "{argv}");
+        }
+    }
+
+    #[test]
+    fn status() {
+        let running = r#"{"State":"running","Health":"","Status":"Up 2 hours"}"#;
+        let rows = [
+            (Response::captured(true, running, ""), false, true, false),
+            (Response::captured(true, running, ""), true, true, true),
+            (Response::captured(false, "", "boom"), false, false, false),
+        ];
+        for (index, (response, color, expected, coloured)) in rows.into_iter().enumerate() {
+            let (ok, calls, out) = drive(Command::Status, false, color, vec![response]);
+            assert_eq!(ok, expected, "row {index}");
+            assert_eq!(
+                calls,
+                argvs(&["docker compose ps -a --format json"]),
+                "row {index}"
+            );
+            assert!(out.contains("abc"), "row {index}: {out}");
+            assert_eq!(out.contains("\x1b["), coloured, "row {index}: {out}");
+        }
+    }
+
+    #[test]
+    fn exit_codes() {
+        assert_eq!(exit_code(true), ExitCode::SUCCESS);
+        assert_eq!(exit_code(false), ExitCode::FAILURE);
+    }
+}

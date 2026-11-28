@@ -186,6 +186,7 @@ dependencies = [
  "clap",
  "jiff",
  "log",
+ "rustix",
  "serde_json",
  "signal-hook",
  "tempfile",
