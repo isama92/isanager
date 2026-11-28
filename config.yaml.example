@@ -1,0 +1,20 @@
+# Copy to the config directory as config.yaml, for example
+# ~/.config/isanager/config.yaml (see README.md, Configuration).
+#
+# Each service needs:
+#   code   the name used on the command line (matched case insensitively)
+#   path   the folder holding the service's compose file
+# and may have:
+#   name   shown in output instead of the code (defaults to the code)
+#   group  used with -g to target several services at once (matched case insensitively)
+#
+# Use absolute paths. A relative path is resolved against the directory
+# isanager is run from, not against this file (DECISIONS.md D15).
+# ${VAR} is replaced with the environment variable VAR, which must be set.
+services:
+  - code: service_code
+    path: '/srv/docker/service_code'
+    name: 'Optional Service Name'
+    group: optional_service_group
+  - code: second_service_code
+    path: '${SERVICES_DIR}/second_service'

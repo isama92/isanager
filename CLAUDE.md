@@ -44,19 +44,20 @@ Coverage is measured with `cargo-llvm-cov`, threshold 95% lines. Excluded: `test
 
 ## Architecture
 
-One package: a library with all logic and a thin binary. `src/main.rs` only forwards the process arguments to `isanager::run` (which forwards to `app::run`) and returns its `ExitCode`. Planned modules (created by the part that needs them):
+One package: a library with all logic and a thin binary. `src/main.rs` only forwards the process arguments to `isanager::run` (which forwards to `app::run`) and returns its `ExitCode`. Modules:
 
-| Module | Part |
-|---|---|
-| `cli.rs` | 1. clap derive, lowercasing |
-| `settings.rs`, `logging.rs` | 0, 2. config dir (D1), `isanager.ini` log level (D20), stderr logger |
-| `config.rs` | 3. YAML loading, typed `Service` model |
-| `validate.rs` | 4. ordered rules as a `ValidationError` enum |
-| `targets.rs` | 5. target resolution |
-| `expand.rs` | 6. `${VAR}` expansion with an injected env lookup |
-| `runner/mod.rs`, `runner/system.rs` | 7. `Runner` trait (the docker seam) and the real implementation |
-| `commands/compose.rs`, `commands/logs.rs`, `commands/status/` | 8, 9, 10 |
-| `app.rs` | 11. dispatch and exit codes (D11) |
+| Module | Part | Role |
+|---|---|---|
+| `cli.rs` | 1 | clap derive, lowercasing |
+| `settings.rs`, `logging.rs` | 0, 2 | config dir (D1), `isanager.ini` log level (D20), stderr logger |
+| `config.rs` | 3 | YAML loading, typed `Service` model |
+| `validate.rs` | 4 | ordered rules as a `ValidationError` enum |
+| `targets.rs` | 5 | target resolution |
+| `expand.rs` | 6 | `${VAR}` expansion with an injected env lookup |
+| `runner/mod.rs`, `runner/system.rs`, `runner/fake.rs` | 7 | `Runner` trait (the docker seam), the real implementation and the test `FakeRunner` |
+| `commands/mod.rs`, `commands/compose.rs`, `commands/logs.rs` | 8, 9 | `up`, `down`, `update`, `recreate`, `logs` |
+| `commands/status/` (`collect.rs`, `ps.rs`, `summary.rs`, `table.rs`) | 10a to 10d | `status`: parallel collection, ps JSON parsing, summary rules, table rendering |
+| `app.rs` | 11 | dispatch and exit codes (D11) |
 
 ### Testing docker without docker
 
@@ -65,6 +66,11 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 - **Fake docker:** the POSIX shell script `tests/fixtures/bin/docker` shadows the real one on `PATH`. If `FAKE_DOCKER_LOG` is set it appends `<physical cwd>: <argv>` per call, it prints `FAKE_DOCKER_STDOUT` and `FAKE_DOCKER_STDERR` when non empty, and exits with `FAKE_DOCKER_EXIT` (default 0). `tests/fake_docker.rs` pins this contract: extend both together.
 - **Real processes in unit tests:** `runner/system.rs` tests spawn `sh` and `pwd`, never `docker`. A test that needs its own stdin or sends a signal re-runs itself alone in a child test process (`stdin_is_empty`, `rerun_alone`), so neither reaches the other tests. Any `attached` call installs the process wide SIGINT handler, so once one has run, Ctrl+C no longer stops the test binary at once (a second Ctrl+C still does).
 - Never run the real `docker` (it is denied in `.claude/settings.json`).
+
+## Packaging and release
+
+- `config.yaml.example` and `isanager.ini.example` are the user facing examples. The end to end test `examples_load_and_run` loads both, so keep them valid when a format changes, and keep every example `path` absolute or `${VAR}` based (D15).
+- `.github/workflows/release.yml` (builds and attaches the Linux binary to a published release) and `release-plz.yml` with `.github/release-plz.toml` (release PRs, tags and releases) are **disabled**: they only have `workflow_dispatch`. Enabling them is a Part 13 step in `RUST_MIGRATION.md`. They do not run on pull requests, so they add no status checks.
 
 ## Conventions
 

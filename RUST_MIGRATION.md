@@ -344,6 +344,7 @@ None of this is code logic, but it is part of "done". The Rust code lives in its
 - **Absolute service paths.** Until DECISIONS.md D15 is resolved, a relative `path` resolves against the directory isanager is run from, not the config dir. The README and `config.yaml.example` must use absolute paths (or `${VAR}` that expands to one) in every example and explicitly recommend them.
 - **`.editorconfig`.** Copy from `../isanager` and add Rust settings if wanted.
 - **Release workflow.** Added by the user (copied from another project). Check that it builds the `isanager` binary.
+  - **Done in Part 12:** `release.yml`, `release-plz.yml` and `.github/release-plz.toml` adapted from `../isamedia` (Linux x86_64 only, pinned toolchain). The owner chose to keep both disabled (`workflow_dispatch` only) until the migration is finished. The release build and packaging steps were run locally, the workflows themselves were not. Enabling and testing them is step 12 of Part 13.
 - **LICENSE.** Already present (GPL-3.0). Unchanged.
 
 ---
@@ -372,6 +373,10 @@ Locally:
 10. *(agent)* Replace every `isanager-v2` link (README, `Cargo.toml` `repository`, release workflow, badges). Find them with `grep -rn isanager-v2`.
 11. *(agent)* Clean up the migration docs: delete `RUST_MIGRATION.md` (it stays in git history), and keep `DECISIONS.md` as e.g. `docs/decisions.md`, since it explains where the Rust version behaves differently from the Python one. Remove the work in progress note from the README if it is still there.
 
+Releases:
+
+12. *(you, then agent)* Enable and test the release workflows (written but disabled in Part 12). You add the `RELEASE_PLZ_TOKEN` secret (a PAT or App token, so the release it creates triggers `release.yml`). The agent then uncomments the `push` trigger in `release-plz.yml` and the `release` trigger in `release.yml`, removes `publish = false` from `Cargo.toml` (release-plz only tags publishable crates, `.github/release-plz.toml` still blocks crates.io), updates `CLAUDE.md`, and from then on squash merge titles follow Conventional Commits. Test with a first `v0.1.0` release and check that the tarball and its `.sha256` are attached.
+
 ---
 
 ## Checklist
@@ -396,7 +401,7 @@ Process and output:
 - [x] Part 10c. Summary rules (state, health, counts, uptime)
 - [x] Part 10d. Table rendering, colours, TTY and `NO_COLOR`, broken pipe
 - [x] Part 11. Entry point, dispatch, exit codes
-- [ ] Part 12. Packaging, docs, cleanup
+- [x] Part 12. Packaging, docs, cleanup (release workflows disabled until Part 13 step 12)
 
 After the migration (manual, see Part 13, not part of the per part workflow):
 
@@ -411,6 +416,7 @@ After the migration (manual, see Part 13, not part of the per part workflow):
 - [ ] 9. Claude settings and CLAUDE.md cleaned *(agent)*
 - [ ] 10. `isanager-v2` links replaced *(agent)*
 - [ ] 11. Migration docs cleaned up *(agent)*
+- [ ] 12. Release workflows enabled and tested *(you, then agent)*
 
 Decisions to record (keep or fix):
 

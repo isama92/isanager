@@ -1,0 +1,69 @@
+name: Release
+
+# Builds the Linux binary for a published GitHub release and attaches it.
+#
+# DISABLED until the migration is finished (RUST_MIGRATION.md, Part 13).
+# Only `workflow_dispatch` is active: running it by hand builds and packages
+# the binary as a test, without uploading anything. To enable it, uncomment
+# the `release` trigger below. Releases are created by release-plz.yml, which
+# must use a PAT: a release created with GITHUB_TOKEN fires no event, so this
+# workflow would never run.
+on:
+  workflow_dispatch:
+  # release:
+  #   types: [published]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    # ubuntu-22.04, not ubuntu-latest: the binary links against the runner's
+    # glibc, and an older one keeps it running on older distributions.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    steps:
+      # On a release, build the tag: its tree carries the release-plz version
+      # bump, so `isanager --version` reports the released version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      # The same pinned toolchain as CI (rust-toolchain.toml).
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
+        env:
+          VERSION: ${{ github.event.release.tag_name || format('dev-{0}', github.sha) }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          name="isanager-${VERSION}-${TARGET}"
+          mkdir -p dist
+          tar -czf "dist/${name}.tar.gz" -C "target/${TARGET}/release" isanager
+          ( cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256" )
+          ls -l dist
+
+      - name: Upload assets to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --clobber
