@@ -7,7 +7,7 @@
 use std::ffi::OsString;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use tempfile::TempDir;
 
@@ -55,6 +55,24 @@ impl Isanager {
         std::fs::write(self.config_dir().join("config.yaml"), content)
             .expect("failed to write config.yaml");
         self
+    }
+
+    /// Creates the service dir `abc` and returns a `config.yaml` with one
+    /// service `abc` pointing at it, for tests where docker must really run.
+    fn service_config(&self) -> String {
+        let dir = self.service_dir();
+        std::fs::create_dir_all(&dir).expect("failed to create service dir");
+        format!("services:\n  - code: abc\n    path: {}\n", dir.display())
+    }
+
+    /// The dir of the service written by [`Self::service_config`].
+    fn service_dir(&self) -> PathBuf {
+        self.root.path().join("srv").join("abc")
+    }
+
+    /// Writes [`Self::service_config`] as `config.yaml`.
+    fn write_service_config(&self) -> &Self {
+        self.write_config(&self.service_config())
     }
 
     /// Writes `isanager.ini` into [`Self::config_dir`].
@@ -200,21 +218,6 @@ fn parse_errors_exit_2() {
     }
 }
 
-/// Until Part 11 a valid command parses, validates and does nothing else.
-/// `ABC` matches the code `abc` (DECISIONS.md D5).
-#[test]
-fn valid_command_exits_0_silently() {
-    let mut isa = isanager();
-    isa.write_config(MINIMAL_CONFIG);
-    let out = isa
-        .args(["up", "ABC", "-g", "--no-group"])
-        .output()
-        .expect("failed to spawn isanager");
-    assert!(out.status.success());
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
-    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
-}
-
 /// Runs `status` and returns (exit code, stdout, stderr).
 fn run_status(isa: &mut Isanager) -> (Option<i32>, String, String) {
     run(isa, &["status"])
@@ -246,38 +249,35 @@ fn has_timestamp(line: &str) -> bool {
 #[test]
 fn debug_level_logs_start_and_settings_file() {
     let mut isa = isanager();
-    isa.write_config(MINIMAL_CONFIG);
+    isa.write_service_config();
     isa.write_ini("[logging]\nlevel = debug\n");
     let ini = isa.config_dir().join("isanager.ini");
     let (code, stdout, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0), "stderr: {stderr}");
-    assert_eq!(stdout, "");
+    assert!(stdout.starts_with("NAME"), "stdout: {stdout}");
     let config = isa.config_dir().join("config.yaml");
     let lines: Vec<&str> = stderr.lines().collect();
-    assert_eq!(lines.len(), 4, "stderr: {stderr}");
     for line in &lines {
         assert!(has_timestamp(line), "line: {line}");
     }
+    let expected = [
+        " - isanager::app - INFO - isanager started".to_owned(),
+        format!(" - isanager::app - DEBUG - {} loaded", ini.display()),
+        format!(" - isanager::app - DEBUG - loading {}", config.display()),
+        format!(" - isanager::app - DEBUG - {} loaded", config.display()),
+        " - isanager::app - DEBUG - arguments loaded".to_owned(),
+    ];
+    assert!(lines.len() > expected.len(), "stderr: {stderr}");
+    for (line, end) in lines.iter().zip(&expected) {
+        assert!(
+            line.ends_with(end.as_str()),
+            "expected: {end}, stderr: {stderr}"
+        );
+    }
     assert!(
-        lines[0].ends_with(" - isanager - INFO - isanager started"),
-        "{stderr}"
-    );
-    assert!(
-        lines[1].ends_with(&format!(" - isanager - DEBUG - {} loaded", ini.display())),
-        "{stderr}"
-    );
-    assert!(
-        lines[2].ends_with(&format!(
-            " - isanager - DEBUG - loading {}",
-            config.display()
-        )),
-        "{stderr}"
-    );
-    assert!(
-        lines[3].ends_with(&format!(
-            " - isanager - DEBUG - {} loaded",
-            config.display()
-        )),
+        lines
+            .last()
+            .is_some_and(|line| line.ends_with(" - isanager::app - DEBUG - isanager finished")),
         "{stderr}"
     );
 }
@@ -285,12 +285,13 @@ fn debug_level_logs_start_and_settings_file() {
 #[test]
 fn info_level_hides_debug_lines() {
     let mut isa = isanager();
-    isa.write_config(MINIMAL_CONFIG);
+    isa.write_service_config();
     isa.write_ini("[logging]\nlevel = info\n");
     let (code, _, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0));
-    assert_eq!(stderr.lines().count(), 1, "stderr: {stderr}");
-    assert!(stderr.contains("INFO - isanager started"));
+    assert!(stderr.contains("INFO - isanager started"), "{stderr}");
+    assert!(stderr.contains("INFO - status completed"), "{stderr}");
+    assert!(!stderr.contains("DEBUG"), "{stderr}");
 }
 
 /// DECISIONS.md D3 and D20: an invalid level exits 2 with a clear message.
@@ -329,7 +330,7 @@ fn help_ignores_invalid_settings() {
 #[test]
 fn log_level_env_and_dotenv_are_ignored() {
     let mut isa = isanager();
-    isa.write_config(MINIMAL_CONFIG);
+    isa.write_service_config();
     std::fs::write(isa.config_dir().join(".env"), "LOG_LEVEL=debug\n").unwrap();
     // Python read `.env` from the working directory.
     let cwd = isa.get_current_dir().expect("no working dir").to_owned();
@@ -343,7 +344,7 @@ fn log_level_env_and_dotenv_are_ignored() {
 #[test]
 fn ignored_lines_are_logged_as_warnings() {
     let mut isa = isanager();
-    isa.write_config(MINIMAL_CONFIG);
+    isa.write_service_config();
     isa.write_ini("orphan = 1\n[logging]\nlevel = warning\nnot a setting\n");
     let (code, _, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0));
@@ -364,7 +365,7 @@ fn ignored_lines_are_logged_as_warnings() {
 #[test]
 fn ignored_lines_warn_at_default_level() {
     let mut isa = isanager();
-    isa.write_config(MINIMAL_CONFIG);
+    isa.write_service_config();
     isa.write_ini("[logging]\nlevel debug\n");
     let (code, _, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0));
@@ -372,7 +373,7 @@ fn ignored_lines_warn_at_default_level() {
     assert_eq!(lines.len(), 1, "stderr: {stderr}");
     assert!(has_timestamp(lines[0]), "{stderr}");
     assert!(
-        lines[0].ends_with(" - isanager - WARNING - isanager.ini line 2 ignored"),
+        lines[0].ends_with(" - isanager::app - WARNING - isanager.ini line 2 ignored"),
         "{stderr}"
     );
 }
@@ -427,7 +428,7 @@ fn config_dir_falls_back_to_xdg_then_home() {
         let dir = base.join("isanager");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("isanager.ini"), "[logging]\nlevel = debug\n").unwrap();
-        std::fs::write(dir.join("config.yaml"), MINIMAL_CONFIG).unwrap();
+        std::fs::write(dir.join("config.yaml"), isa.service_config()).unwrap();
         let (code, _, stderr) = run_status(&mut isa);
         assert_eq!(code, Some(0), "xdg: {use_xdg}");
         assert!(
@@ -466,7 +467,7 @@ fn assert_logged_error(isa: &mut Isanager, args: &[&str], message: &str) {
     assert_eq!(lines.len(), 1, "stderr: {stderr}");
     assert!(has_timestamp(lines[0]), "{stderr}");
     assert!(
-        lines[0].ends_with(&format!(" - isanager - ERROR - {message}")),
+        lines[0].ends_with(&format!(" - isanager::app - ERROR - {message}")),
         "expected: {message}, stderr: {stderr}"
     );
 }
@@ -603,4 +604,218 @@ fn config_errors_come_before_validation() {
         &["up", "-f"],
         &format!("{} not found", config.display()),
     );
+}
+
+/// Points the fake docker's call log at a file in the temp root and returns
+/// its path.
+fn log_docker_calls(isa: &mut Isanager) -> PathBuf {
+    let log = isa.root.path().join("docker.log");
+    isa.env("FAKE_DOCKER_LOG", &log);
+    log
+}
+
+/// The fake docker's calls as `<physical cwd>: <argv>` lines, where `argv`
+/// leaves out `docker` itself.
+fn docker_calls(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Part 11: every compose command runs docker in the service dir, prints
+/// the summary line and exits 0 (DECISIONS.md D8 to D11). `ABC` matches the
+/// code `abc` (D5).
+#[test]
+fn compose_commands_run_docker_in_the_service_dir() {
+    let cases: [(&str, &[&str]); 4] = [
+        ("up", &["compose up -d"]),
+        ("down", &["compose down"]),
+        ("recreate", &["compose up -d --force-recreate"]),
+        (
+            "update",
+            &[
+                "compose pull",
+                "compose up -d --force-recreate",
+                "image prune -f",
+            ],
+        ),
+    ];
+    for (command, argvs) in cases {
+        let mut isa = isanager();
+        isa.write_service_config();
+        let log = log_docker_calls(&mut isa);
+        let dir = isa.service_dir().canonicalize().unwrap();
+        let (code, stdout, stderr) = run(&mut isa, &[command, "ABC"]);
+        assert_eq!(code, Some(0), "{command}: {stderr}");
+        assert_eq!(stdout, "1 ok\n", "{command}");
+        assert_eq!(stderr, "", "{command}");
+        let expected: Vec<String> = argvs
+            .iter()
+            .map(|argv| format!("{}: {argv}", dir.display()))
+            .collect();
+        assert_eq!(docker_calls(&log), expected, "{command}");
+    }
+}
+
+/// D7, D10, D11: a failing service is named in the summary and exits 1.
+#[test]
+fn failing_service_exits_1() {
+    let mut isa = isanager();
+    isa.write_service_config();
+    isa.env("FAKE_DOCKER_EXIT", "1");
+    let (code, stdout, _) = run(&mut isa, &["up", "abc"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(stdout, "0 ok, 1 failed: abc\n");
+
+    let mut isa = isanager();
+    let missing = isa.root.path().join("missing");
+    isa.write_config(&format!(
+        "services:\n  - code: abc\n    path: {}\n",
+        missing.display()
+    ));
+    let (code, stdout, stderr) = run(&mut isa, &["down", "abc"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(stdout, "0 ok, 1 failed: abc\n");
+    assert!(
+        stderr.contains(&format!("ERROR - path not found: {}", missing.display())),
+        "{stderr}"
+    );
+}
+
+/// Part 9: `logs` hands the terminal to docker, so its output reaches
+/// isanager's stdout as is. A failing docker exits 1.
+#[test]
+fn logs_passes_docker_output_through() {
+    for (follow, argv) in [(false, "compose logs"), (true, "compose logs -f")] {
+        let mut isa = isanager();
+        isa.write_service_config();
+        let log = log_docker_calls(&mut isa);
+        isa.env("FAKE_DOCKER_STDOUT", "web-1  | hello");
+        let args: &[&str] = if follow {
+            &["logs", "abc", "-f"]
+        } else {
+            &["logs", "abc"]
+        };
+        let (code, stdout, stderr) = run(&mut isa, args);
+        assert_eq!(code, Some(0), "{stderr}");
+        assert_eq!(stdout, "web-1  | hello\n");
+        let dir = isa.service_dir().canonicalize().unwrap();
+        assert_eq!(docker_calls(&log), [format!("{}: {argv}", dir.display())]);
+    }
+
+    let mut isa = isanager();
+    isa.write_service_config();
+    isa.env("FAKE_DOCKER_EXIT", "1");
+    let (code, _, _) = run(&mut isa, &["logs", "abc"]);
+    assert_eq!(code, Some(1));
+}
+
+/// One running container, as `docker compose ps --format json` prints it.
+const RUNNING_PS: &str = r#"{"State":"running","Health":"healthy","Status":"Up 2 hours"}"#;
+
+/// Part 10: `status` prints the table, plain on a pipe. An error row exits 1
+/// (D11).
+#[test]
+fn status_prints_the_table() {
+    let mut isa = isanager();
+    isa.write_service_config();
+    isa.env("FAKE_DOCKER_STDOUT", RUNNING_PS);
+    let (code, stdout, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(
+        stdout,
+        "NAME  GROUP  STATUS  HEALTH   CONTAINERS  UPTIME\n\
+         abc   -      up      healthy  1/1         2 hours\n"
+    );
+
+    let mut isa = isanager();
+    isa.write_service_config();
+    isa.env("FAKE_DOCKER_EXIT", "1");
+    let (code, stdout, _) = run_status(&mut isa);
+    assert_eq!(code, Some(1));
+    assert!(stdout.contains("error"), "{stdout}");
+}
+
+/// D27: a reader that goes away (`isanager status | head -1`) is silent and
+/// leaves the exit code alone.
+#[test]
+fn status_into_a_closed_pipe_is_silent() {
+    for (exit, expected) in [("0", 0), ("1", 1)] {
+        let mut isa = isanager();
+        isa.write_service_config();
+        isa.env("FAKE_DOCKER_STDOUT", RUNNING_PS)
+            .env("FAKE_DOCKER_EXIT", exit)
+            .arg("status")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = isa.spawn().expect("failed to spawn isanager");
+        // Close the read end before isanager writes the table.
+        drop(child.stdout.take());
+        let out = child.wait_with_output().expect("failed to wait");
+        assert_eq!(out.status.code(), Some(expected), "exit {exit}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "", "exit {exit}");
+    }
+}
+
+/// Runs `isa` with stdout on a pseudo terminal and returns (exit code,
+/// what the terminal received).
+fn run_on_pty(isa: &mut Isanager) -> (Option<i32>, String) {
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+    use std::io::Read;
+
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("openpt");
+    grantpt(&master).expect("grantpt");
+    unlockpt(&master).expect("unlockpt");
+    let name = ptsname(&master, Vec::new()).expect("ptsname");
+    let slave = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(name.to_str().expect("pty name is not UTF-8"))
+        .expect("failed to open the pty slave");
+    isa.stdin(Stdio::null())
+        .stdout(Stdio::from(slave))
+        .stderr(Stdio::null());
+    let mut child = isa.spawn().expect("failed to spawn isanager");
+    // Drop our copy of the slave, so reading ends when the child exits.
+    isa.stdout(Stdio::null());
+    let mut master = std::fs::File::from(master);
+    let mut output = Vec::new();
+    let mut buf = [0; 4096];
+    loop {
+        match master.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => output.extend_from_slice(&buf[..n]),
+            // Linux reports EIO once every slave fd is closed.
+            Err(err) if err.raw_os_error() == Some(rustix::io::Errno::IO.raw_os_error()) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => panic!("failed to read the pty: {err}"),
+        }
+    }
+    let status = child.wait().expect("failed to wait");
+    (status.code(), String::from_utf8_lossy(&output).into_owned())
+}
+
+/// Part 10d: on a terminal the table is coloured, unless `NO_COLOR` is set
+/// and non empty (Python checks its truthiness).
+#[test]
+fn status_colours_only_a_terminal_without_no_color() {
+    for (no_color, coloured) in [(None, true), (Some("1"), false), (Some(""), true)] {
+        let mut isa = isanager();
+        isa.write_service_config();
+        isa.env("FAKE_DOCKER_STDOUT", RUNNING_PS).arg("status");
+        if let Some(value) = no_color {
+            isa.env("NO_COLOR", value);
+        }
+        let (code, output) = run_on_pty(&mut isa);
+        assert_eq!(code, Some(0), "NO_COLOR={no_color:?}");
+        assert!(output.contains("abc"), "NO_COLOR={no_color:?}: {output:?}");
+        assert_eq!(
+            output.contains("\x1b[32m"),
+            coloured,
+            "NO_COLOR={no_color:?}: {output:?}"
+        );
+    }
 }
