@@ -33,7 +33,7 @@ struct Isanager {
 
 impl Isanager {
     /// The fresh, empty dir passed as `ISANAGER_CONFIG_DIR`. Write
-    /// `config.yaml` and `.env` here.
+    /// `config.yaml` and `isanager.ini` here.
     fn config_dir(&self) -> PathBuf {
         self.root.path().join("config")
     }
@@ -41,6 +41,13 @@ impl Isanager {
     /// The fake `HOME` dir (empty at start).
     fn home_dir(&self) -> PathBuf {
         self.root.path().join(HOME_DIR)
+    }
+
+    /// Writes `config.yaml` into [`Self::config_dir`].
+    fn write_config(&self, content: &str) -> &Self {
+        std::fs::write(self.config_dir().join("config.yaml"), content)
+            .expect("failed to write config.yaml");
+        self
     }
 
     /// Writes `isanager.ini` into [`Self::config_dir`].
@@ -63,6 +70,9 @@ impl DerefMut for Isanager {
         &mut self.cmd
     }
 }
+
+/// A valid `config.yaml` with one service, for tests about something else.
+const MINIMAL_CONFIG: &str = "services:\n  - code: abc\n    path: /srv/abc\n";
 
 /// Builds a `Command` for the binary that:
 /// - uses a fresh temp dir as `ISANAGER_CONFIG_DIR`,
@@ -186,7 +196,9 @@ fn parse_errors_exit_2() {
 /// Until Part 11 a valid command parses and does nothing else.
 #[test]
 fn valid_command_exits_0_silently() {
-    let out = isanager()
+    let mut isa = isanager();
+    isa.write_config(MINIMAL_CONFIG);
+    let out = isa
         .args(["up", "ABC", "-g", "--no-group"])
         .output()
         .expect("failed to spawn isanager");
@@ -224,13 +236,15 @@ fn has_timestamp(line: &str) -> bool {
 #[test]
 fn debug_level_logs_start_and_settings_file() {
     let mut isa = isanager();
+    isa.write_config(MINIMAL_CONFIG);
     isa.write_ini("[logging]\nlevel = debug\n");
     let ini = isa.config_dir().join("isanager.ini");
     let (code, stdout, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0), "stderr: {stderr}");
     assert_eq!(stdout, "");
+    let config = isa.config_dir().join("config.yaml");
     let lines: Vec<&str> = stderr.lines().collect();
-    assert_eq!(lines.len(), 2, "stderr: {stderr}");
+    assert_eq!(lines.len(), 4, "stderr: {stderr}");
     for line in &lines {
         assert!(has_timestamp(line), "line: {line}");
     }
@@ -242,11 +256,26 @@ fn debug_level_logs_start_and_settings_file() {
         lines[1].ends_with(&format!(" - isanager - DEBUG - {} loaded", ini.display())),
         "{stderr}"
     );
+    assert!(
+        lines[2].ends_with(&format!(
+            " - isanager - DEBUG - loading {}",
+            config.display()
+        )),
+        "{stderr}"
+    );
+    assert!(
+        lines[3].ends_with(&format!(
+            " - isanager - DEBUG - {} loaded",
+            config.display()
+        )),
+        "{stderr}"
+    );
 }
 
 #[test]
 fn info_level_hides_debug_lines() {
     let mut isa = isanager();
+    isa.write_config(MINIMAL_CONFIG);
     isa.write_ini("[logging]\nlevel = info\n");
     let (code, _, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0));
@@ -290,6 +319,7 @@ fn help_ignores_invalid_settings() {
 #[test]
 fn log_level_env_and_dotenv_are_ignored() {
     let mut isa = isanager();
+    isa.write_config(MINIMAL_CONFIG);
     std::fs::write(isa.config_dir().join(".env"), "LOG_LEVEL=debug\n").unwrap();
     // Python read `.env` from the working directory.
     let cwd = isa.get_current_dir().expect("no working dir").to_owned();
@@ -303,6 +333,7 @@ fn log_level_env_and_dotenv_are_ignored() {
 #[test]
 fn ignored_lines_are_logged_as_warnings() {
     let mut isa = isanager();
+    isa.write_config(MINIMAL_CONFIG);
     isa.write_ini("orphan = 1\n[logging]\nlevel = warning\nnot a setting\n");
     let (code, _, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0));
@@ -323,6 +354,7 @@ fn ignored_lines_are_logged_as_warnings() {
 #[test]
 fn ignored_lines_warn_at_default_level() {
     let mut isa = isanager();
+    isa.write_config(MINIMAL_CONFIG);
     isa.write_ini("[logging]\nlevel debug\n");
     let (code, _, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0));
@@ -385,6 +417,7 @@ fn config_dir_falls_back_to_xdg_then_home() {
         let dir = base.join("isanager");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("isanager.ini"), "[logging]\nlevel = debug\n").unwrap();
+        std::fs::write(dir.join("config.yaml"), MINIMAL_CONFIG).unwrap();
         let (code, _, stderr) = run_status(&mut isa);
         assert_eq!(code, Some(0), "xdg: {use_xdg}");
         assert!(
@@ -404,5 +437,102 @@ fn missing_config_dir_exits_2() {
     assert_eq!(
         stderr,
         "cannot find the config directory: set ISANAGER_CONFIG_DIR, XDG_CONFIG_HOME or HOME\n"
+    );
+}
+
+/// Asserts that `status` exits 2 with exactly one logged error line that
+/// ends with `message`.
+fn assert_config_error(isa: &mut Isanager, message: &str) {
+    let (code, stdout, stderr) = run_status(isa);
+    assert_eq!(code, Some(2), "stderr: {stderr}");
+    assert_eq!(stdout, "");
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.len(), 1, "stderr: {stderr}");
+    assert!(has_timestamp(lines[0]), "{stderr}");
+    assert!(
+        lines[0].ends_with(&format!(" - isanager - ERROR - {message}")),
+        "expected: {message}, stderr: {stderr}"
+    );
+}
+
+/// DECISIONS.md D4: a missing `config.yaml` is reported and exits 2.
+#[test]
+fn missing_config_exits_2() {
+    let mut isa = isanager();
+    let config = isa.config_dir().join("config.yaml");
+    assert_config_error(&mut isa, &format!("{} not found", config.display()));
+}
+
+/// DECISIONS.md D1: a `config.yaml` in the working directory is never used.
+#[test]
+fn config_in_working_dir_is_ignored() {
+    let mut isa = isanager();
+    let cwd = isa.get_current_dir().expect("no working dir").to_owned();
+    std::fs::write(cwd.join("config.yaml"), MINIMAL_CONFIG).unwrap();
+    let config = isa.config_dir().join("config.yaml");
+    assert_config_error(&mut isa, &format!("{} not found", config.display()));
+}
+
+/// DECISIONS.md D4: an empty file or a top level that is not a mapping.
+#[test]
+fn malformed_config_exits_2() {
+    for content in ["", "- a\n", "text"] {
+        let mut isa = isanager();
+        isa.write_config(content);
+        let config = isa.config_dir().join("config.yaml");
+        assert_config_error(
+            &mut isa,
+            &format!("{} is empty or malformed", config.display()),
+        );
+    }
+}
+
+/// DECISIONS.md D4: a YAML syntax error carries the parser's position.
+#[test]
+fn config_syntax_error_exits_2() {
+    let mut isa = isanager();
+    isa.write_config("services: [abc\n");
+    let config = isa.config_dir().join("config.yaml");
+    let (code, _, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(2));
+    assert!(
+        stderr.contains(&format!(
+            " - ERROR - {} is empty or malformed: ",
+            config.display()
+        )),
+        "stderr: {stderr}"
+    );
+    assert!(stderr.contains(" line "), "stderr: {stderr}");
+}
+
+/// DECISIONS.md D5: structural problems name the service position.
+#[test]
+fn config_structure_errors_exit_2() {
+    let cases = [
+        ("services: abc\n", "`services` must be a list"),
+        ("services:\n  - abc\n", "service 1 is not a mapping"),
+        (
+            "services:\n  - {code: abc, path: [x]}\n",
+            "service 1 `path` must be a string, number or boolean",
+        ),
+    ];
+    for (content, message) in cases {
+        let mut isa = isanager();
+        isa.write_config(content);
+        let config = isa.config_dir().join("config.yaml");
+        assert_config_error(&mut isa, &format!("{}: {message}", config.display()));
+    }
+}
+
+#[test]
+fn unreadable_config_exits_2() {
+    let mut isa = isanager();
+    let config = isa.config_dir().join("config.yaml");
+    std::fs::create_dir(&config).unwrap();
+    let (code, _, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(2));
+    assert!(
+        stderr.contains(&format!(" - ERROR - cannot read {}: ", config.display())),
+        "stderr: {stderr}"
     );
 }

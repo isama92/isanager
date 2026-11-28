@@ -380,7 +380,7 @@ Pure logic, no Docker needed:
 
 - [x] Part 1. CLI parsing (`-g/-a/-f` and `--no-*`, lowercasing, parse error leading to "no command")
 - [x] Part 2. `.env` loading (no override, feeds expansion and child env) and `LOG_LEVEL` logging to stderr (replaced by `isanager.ini`, DECISIONS.md D20)
-- [ ] Part 3. `config.yaml` loading and service model (non string scalars, missing file handling)
+- [x] Part 3. `config.yaml` loading and service model (non string scalars, missing file handling)
 - [ ] Part 4. Validation, 10 ordered rules, `name` defaulting
 - [ ] Part 5. Target resolution (CLI order, dedup, status lists all)
 - [ ] Part 6. `${VAR}` expansion with named missing var error
