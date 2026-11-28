@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3](https://github.com/isama92/isanager/compare/v0.1.2...v0.1.3) - 2026-11-28
+
+### Added
+
+- config_file setting to load the service list from any path ([#29](https://github.com/isama92/isanager/pull/29))
+
 ## [0.1.2](https://github.com/isama92/isanager/compare/v0.1.1...v0.1.2) - 2026-11-28
 
 ### Added
