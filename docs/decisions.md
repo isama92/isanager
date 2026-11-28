@@ -1,6 +1,6 @@
 # Decisions
 
-Where the Rust isanager deliberately behaves differently from the original Python version (archived at https://github.com/isama92/isanager-python), and why. Each entry answers an item from the "Decisions to record" checklist in `RUST_MIGRATION.md` (D1 to D12) or a gap found while reading the code (D13 and later). All entries were confirmed by the project owner on 2026-11-28. Choices are "keep" (Python parity), "fix" or "defer" (known limitation, handled later).
+Where the Rust isanager deliberately behaves differently from the original Python version (archived at https://github.com/isama92/isanager-python), and why. Each entry answers an item from the "Decisions to record" checklist of the migration inventory (D1 to D12) or a gap found while reading the code (D13 and later). The inventory, `RUST_MIGRATION.md`, was deleted after the migration. "Part N" and "Parts" below refer to its parts: read it with `git show f580aee:RUST_MIGRATION.md`. All entries were confirmed by the project owner on 2026-11-28. Choices are "keep" (Python parity), "fix" or "defer" (known limitation, handled later).
 
 Exit codes used below are defined in D11.
 
@@ -144,7 +144,7 @@ Exit codes used below are defined in D11.
 
 ## D17. Targets after a flag
 
-- **Python:** `targets` (`nargs="*"`) only takes the first run of positionals, so `isanager up a -g b` fails with `unrecognized arguments: b`. `up -g a b` and `up a b -g` work. `RUST_MIGRATION.md` Part 1 said flags may appear between positionals, which the code contradicts.
+- **Python:** `targets` (`nargs="*"`) only takes the first run of positionals, so `isanager up a -g b` fails with `unrecognized arguments: b`. `up -g a b` and `up a b -g` work. Part 1 said flags may appear between positionals, which the code contradicts.
 - **Choice:** fix.
 - **Rust:** flags may appear anywhere, so `up a -g b` targets `a` and `b` with `-g`.
 - **Why:** where a flag sits does not change its meaning, and rejecting it would need custom parsing on top of clap.

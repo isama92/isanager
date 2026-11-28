@@ -1,4 +1,4 @@
-//! Running `docker` (`RUST_MIGRATION.md` Part 7).
+//! Running `docker` (Part 7).
 //!
 //! [`Runner`] is the seam between isanager and the processes it spawns: the
 //! real implementation is [`system::SystemRunner`], unit tests use a scripted
@@ -26,7 +26,7 @@ pub struct Captured {
     /// Exit status 0.
     pub success: bool,
     /// Decoded lossily: bytes that are not UTF-8 become U+FFFD
-    /// (`DECISIONS.md` D22, D25). `\r\n` and a lone `\r` become `\n`.
+    /// (`docs/decisions.md` D22, D25). `\r\n` and a lone `\r` become `\n`.
     pub stdout: String,
     /// Decoded like `stdout`.
     pub stderr: String,
@@ -37,7 +37,7 @@ pub struct Captured {
 pub trait Runner: Sync {
     /// Runs `argv` in `cwd` with stdout and stderr merged into one stream
     /// (Part 7a), calling `on_line` with each raw line as it arrives.
-    /// The child gets no stdin (`DECISIONS.md` D23).
+    /// The child gets no stdin (`docs/decisions.md` D23).
     ///
     /// # Errors
     ///
@@ -48,7 +48,7 @@ pub trait Runner: Sync {
     /// Runs `argv` in `cwd` attached to the terminal (Part 7b): the child
     /// inherits stdin, stdout and stderr. Returns once the child has exited,
     /// `true` for exit status 0 or when Ctrl+C arrived while it ran
-    /// (`DECISIONS.md` D24).
+    /// (`docs/decisions.md` D24).
     ///
     /// # Errors
     ///
@@ -57,7 +57,7 @@ pub trait Runner: Sync {
 
     /// Runs `argv` in `cwd` with stdout and stderr captured separately
     /// (Part 10a) and returns both once the child has exited. The child gets
-    /// no stdin (`DECISIONS.md` D25).
+    /// no stdin (`docs/decisions.md` D25).
     ///
     /// # Errors
     ///
@@ -97,7 +97,7 @@ where
 /// `path` and reports whether it exited 0. Every output line is logged at
 /// debug as it arrives. On failure the whole output is logged once at error,
 /// unless debug already showed it. A path or spawn problem is logged at
-/// error and fails only this call (`DECISIONS.md` D7, D22). A Compose
+/// error and fails only this call (`docs/decisions.md` D7, D22). A Compose
 /// question answered no for lack of stdin is warned about whatever the
 /// level (D23).
 pub fn execute(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
@@ -174,7 +174,7 @@ where
 /// Python's `attach(path, cmd)` (Part 7b): runs `argv` in the service
 /// `path` attached to the terminal, so docker writes straight to it, and
 /// reports whether it exited 0. Ctrl+C while attached is a success. A path or
-/// spawn problem is logged at error and fails only this call (`DECISIONS.md`
+/// spawn problem is logged at error and fails only this call (`docs/decisions.md`
 /// D7, D22). A non zero exit logs nothing: docker's own stderr already
 /// reached the terminal.
 pub fn attach(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
@@ -215,7 +215,7 @@ where
 }
 
 /// The message for a process that could not be started or read
-/// (`DECISIONS.md` D22).
+/// (`docs/decisions.md` D22).
 pub(crate) fn cannot_run(argv: &[&str], err: &io::Error) -> String {
     let program = argv.first().copied().unwrap_or_default();
     format!("cannot run {program}: {err}")
@@ -223,7 +223,7 @@ pub(crate) fn cannot_run(argv: &[&str], err: &io::Error) -> String {
 
 /// The end of the only question Compose asks (volume config changed). With
 /// no stdin it prints the question without a newline and answers no itself
-/// (`DECISIONS.md` D23).
+/// (`docs/decisions.md` D23).
 const DATA_LOSS_PROMPT: &str = "(data will be lost)?";
 
 /// Whitespace as Python's `str.rstrip()` sees it: Unicode `White_Space`

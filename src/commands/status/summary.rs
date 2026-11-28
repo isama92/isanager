@@ -1,8 +1,8 @@
-//! Summarising the containers of a service (`RUST_MIGRATION.md` Part 10c).
+//! Summarising the containers of a service (Part 10c).
 //!
 //! Mirrors `summarize` and `_uptime` in the Python `status.py`. The fields
 //! are already strings, empty when docker gave something else
-//! (`DECISIONS.md` D26), so none of Python's crash paths remain.
+//! (`docs/decisions.md` D26), so none of Python's crash paths remain.
 
 use super::ps::Container;
 use crate::runner::is_python_space;

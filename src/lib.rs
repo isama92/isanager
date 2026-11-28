@@ -18,7 +18,7 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 /// Runs the CLI with the given arguments (including the program name) and
-/// returns the exit code (`DECISIONS.md` D11). See [`app::run`].
+/// returns the exit code (`docs/decisions.md` D11). See [`app::run`].
 pub fn run<I>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = OsString>,

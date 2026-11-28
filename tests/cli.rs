@@ -136,7 +136,7 @@ fn isanager() -> Isanager {
 
 #[test]
 fn help_exits_successfully() {
-    // Stays valid after Part 1: `--help` exits 0 (DECISIONS.md D2).
+    // Stays valid after Part 1: `--help` exits 0 (docs/decisions.md D2).
     let status = isanager()
         .arg("--help")
         .status()
@@ -198,7 +198,7 @@ fn help_hides_negated_flags() {
     assert!(!help.contains("--no-"), "negations not hidden:\n{help}");
 }
 
-/// Parse errors print clap's message on stderr and exit 2 (DECISIONS.md D2).
+/// Parse errors print clap's message on stderr and exit 2 (docs/decisions.md D2).
 #[test]
 fn parse_errors_exit_2() {
     let cases: &[(&[&str], &str)] = &[
@@ -294,7 +294,7 @@ fn info_level_hides_debug_lines() {
     assert!(!stderr.contains("DEBUG"), "{stderr}");
 }
 
-/// DECISIONS.md D3 and D20: an invalid level exits 2 with a clear message.
+/// docs/decisions.md D3 and D20: an invalid level exits 2 with a clear message.
 #[test]
 fn invalid_level_exits_2() {
     for value in ["DEBUG", "warn", ""] {
@@ -314,7 +314,7 @@ fn invalid_level_exits_2() {
     }
 }
 
-/// The CLI is parsed before the settings file is read (DECISIONS.md D3).
+/// The CLI is parsed before the settings file is read (docs/decisions.md D3).
 #[test]
 fn help_ignores_invalid_settings() {
     let mut isa = isanager();
@@ -326,7 +326,7 @@ fn help_ignores_invalid_settings() {
     assert!(status.success());
 }
 
-/// DECISIONS.md D20: `LOG_LEVEL` and `.env` no longer change the level.
+/// docs/decisions.md D20: `LOG_LEVEL` and `.env` no longer change the level.
 #[test]
 fn log_level_env_and_dotenv_are_ignored() {
     let mut isa = isanager();
@@ -361,7 +361,7 @@ fn ignored_lines_are_logged_as_warnings() {
 }
 
 /// Ignored lines are reported whatever the level, since a broken `level`
-/// line is exactly what would hide them (DECISIONS.md D20).
+/// line is exactly what would hide them (docs/decisions.md D20).
 #[test]
 fn ignored_lines_warn_at_default_level() {
     let mut isa = isanager();
@@ -411,7 +411,7 @@ fn unreadable_settings_file_exits_2() {
     );
 }
 
-/// DECISIONS.md D1: without `ISANAGER_CONFIG_DIR`, `XDG_CONFIG_HOME` then
+/// docs/decisions.md D1: without `ISANAGER_CONFIG_DIR`, `XDG_CONFIG_HOME` then
 /// `HOME/.config` locate the settings file.
 #[test]
 fn config_dir_falls_back_to_xdg_then_home() {
@@ -472,7 +472,7 @@ fn assert_logged_error(isa: &mut Isanager, args: &[&str], message: &str) {
     );
 }
 
-/// DECISIONS.md D4: a missing `config.yaml` is reported and exits 2.
+/// docs/decisions.md D4: a missing `config.yaml` is reported and exits 2.
 #[test]
 fn missing_config_exits_2() {
     let mut isa = isanager();
@@ -480,7 +480,7 @@ fn missing_config_exits_2() {
     assert_config_error(&mut isa, &format!("{} not found", config.display()));
 }
 
-/// DECISIONS.md D1: a `config.yaml` in the working directory is never used.
+/// docs/decisions.md D1: a `config.yaml` in the working directory is never used.
 #[test]
 fn config_in_working_dir_is_ignored() {
     let mut isa = isanager();
@@ -490,7 +490,7 @@ fn config_in_working_dir_is_ignored() {
     assert_config_error(&mut isa, &format!("{} not found", config.display()));
 }
 
-/// DECISIONS.md D4: an empty file or a top level that is not a mapping.
+/// docs/decisions.md D4: an empty file or a top level that is not a mapping.
 #[test]
 fn malformed_config_exits_2() {
     for content in ["", "- a\n", "text"] {
@@ -504,7 +504,7 @@ fn malformed_config_exits_2() {
     }
 }
 
-/// DECISIONS.md D4: a YAML syntax error carries the parser's position.
+/// docs/decisions.md D4: a YAML syntax error carries the parser's position.
 #[test]
 fn config_syntax_error_exits_2() {
     let mut isa = isanager();
@@ -522,7 +522,7 @@ fn config_syntax_error_exits_2() {
     assert!(stderr.contains(" line "), "stderr: {stderr}");
 }
 
-/// DECISIONS.md D5: structural problems name the service position.
+/// docs/decisions.md D5: structural problems name the service position.
 #[test]
 fn config_structure_errors_exit_2() {
     let cases = [
@@ -555,7 +555,7 @@ fn unreadable_config_exits_2() {
 }
 
 /// Part 4: a validation failure logs the rule's message and exits 2
-/// (DECISIONS.md D11). One row per kind of rule.
+/// (docs/decisions.md D11). One row per kind of rule.
 #[test]
 fn validation_errors_exit_2() {
     let cases: [(&[&str], &str, &str); 6] = [
@@ -625,7 +625,7 @@ fn docker_calls(log: &Path) -> Vec<String> {
 }
 
 /// Part 11: every compose command runs docker in the service dir, prints
-/// the summary line and exits 0 (DECISIONS.md D8 to D11). `ABC` matches the
+/// the summary line and exits 0 (docs/decisions.md D8 to D11). `ABC` matches the
 /// code `abc` (D5).
 #[test]
 fn compose_commands_run_docker_in_the_service_dir() {

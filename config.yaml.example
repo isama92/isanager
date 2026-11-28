@@ -9,7 +9,7 @@
 #   group  used with -g to target several services at once (matched case insensitively)
 #
 # Use absolute paths. A relative path is resolved against the directory
-# isanager is run from, not against this file (DECISIONS.md D15).
+# isanager is run from, not against this file (docs/decisions.md D15).
 # ${VAR} is replaced with the environment variable VAR, which must be set.
 services:
   - code: service_code

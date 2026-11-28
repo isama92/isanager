@@ -1,4 +1,4 @@
-//! `status` (`RUST_MIGRATION.md` Part 10).
+//! `status` (Part 10).
 //!
 //! Mirrors `status`, `service_status` and the `status.py` module of the
 //! Python reference, built up in steps:
@@ -36,7 +36,7 @@ pub fn use_color(is_terminal: bool, no_color: Option<&OsStr>) -> bool {
 
 /// Runs `status` on `services` with `runner`, logs as Python does and
 /// writes the table to `out`. Reports whether every service has a state and
-/// the table was written or its reader went away (`DECISIONS.md` D11, D27).
+/// the table was written or its reader went away (`docs/decisions.md` D11, D27).
 pub fn run(runner: &dyn Runner, services: &[&Service], out: &mut dyn Write, color: bool) -> bool {
     run_with(
         services,
@@ -69,7 +69,7 @@ where
 /// Python's `print` and `flush` of the table. A closed pipe (e.g.
 /// `isanager status | head -1`) is silent, as in Python. Any other write
 /// error is logged and fails the run, where Python crashes
-/// (`DECISIONS.md` D27).
+/// (`docs/decisions.md` D27).
 fn write_table(out: &mut dyn Write, table: &str, log: &mut dyn FnMut(Level, &str)) -> bool {
     match writeln!(out, "{table}").and_then(|()| out.flush()) {
         Ok(()) => true,
@@ -206,7 +206,7 @@ mod tests {
         );
     }
 
-    /// `DECISIONS.md` D27: a closed pipe is silent, any other write error
+    /// `docs/decisions.md` D27: a closed pipe is silent, any other write error
     /// is logged and fails the run.
     #[test]
     fn write_errors() {

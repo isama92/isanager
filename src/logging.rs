@@ -41,7 +41,7 @@ fn write_line(target: &str, level: Level, message: &str) {
 }
 
 /// Logs a warning whatever the configured level. Used for problems in the
-/// settings file itself, which may be what hides warnings (`DECISIONS.md` D20).
+/// settings file itself, which may be what hides warnings (`docs/decisions.md` D20).
 pub fn warn_always(target: &str, message: &str) {
     write_line(target, Level::Warn, message);
 }

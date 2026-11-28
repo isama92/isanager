@@ -1,4 +1,4 @@
-//! Collecting the state of every service (`RUST_MIGRATION.md` Part 10a).
+//! Collecting the state of every service (Part 10a).
 //!
 //! Mirrors `service_status` in the Python `manager.py` and the thread pool
 //! around it in `status`: `docker compose ps -a --format json` runs in each
@@ -38,7 +38,7 @@ pub enum StatusError {
     #[error("path not found: {}", .0.display())]
     PathNotFound(PathBuf),
     /// docker could not be started or read: `cannot run docker: <OS error>`
-    /// (`DECISIONS.md` D25).
+    /// (`docs/decisions.md` D25).
     #[error("{0}")]
     CannotRun(String),
     /// docker exited non zero: the first line of its stderr, or
@@ -46,7 +46,7 @@ pub enum StatusError {
     #[error("{0}")]
     DockerFailed(String),
     /// docker succeeded but its stdout is not ps JSON (Part 10b). The
-    /// parser's message is logged at debug (`DECISIONS.md` D26).
+    /// parser's message is logged at debug (`docs/decisions.md` D26).
     #[error("unreadable docker output")]
     Unreadable,
 }
@@ -84,7 +84,7 @@ pub fn collect<'a>(runner: &dyn Runner, services: &[&'a Service]) -> Vec<Service
 /// pool's queue, and store each result in that service's slot. The calling
 /// thread is one of the workers, so the collection finishes even if no
 /// extra thread can be started: that is logged at debug and the run goes on
-/// with fewer threads, where Python aborts (`DECISIONS.md` D25).
+/// with fewer threads, where Python aborts (`docs/decisions.md` D25).
 fn collect_with<'a>(
     services: &[&'a Service],
     max_parallel: usize,
@@ -341,7 +341,7 @@ mod tests {
     }
 
     /// Unreadable ps output is an error row, with the parser's message
-    /// logged at debug under the service name (`DECISIONS.md` D26).
+    /// logged at debug under the service name (`docs/decisions.md` D26).
     #[test]
     fn unreadable_output() {
         let dir = tempfile::tempdir().unwrap();
