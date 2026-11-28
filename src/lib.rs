@@ -49,7 +49,7 @@ where
     let settings = settings::load(&settings::config_dir(lookup)?)?;
     logging::init(settings.log_level);
     for ignored in &settings.ignored {
-        log::warn!("{ignored}");
+        logging::warn_always(module_path!(), &ignored.to_string());
     }
     log::info!("isanager started");
     if let Some(path) = &settings.loaded_from {

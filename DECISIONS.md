@@ -164,8 +164,8 @@ Exit codes used below are defined in D11.
   - `.env` is not read. The `LOG_LEVEL` environment variable is ignored.
   - The log level is read from `isanager.ini` in the config dir (D1): section `[logging]`, key `level`. A missing file or key means `error`. An invalid value exits 2 (D3).
   - Format: `[section]` headers and `key = value` lines, split on the first `=`, both sides trimmed. Blank lines and lines starting with `;` or `#` are skipped. Section and key names are case insensitive, unknown ones are ignored, and the last value wins. No inline comments, and a leading UTF-8 byte order mark is skipped.
-  - Any other line, or a key before the first section, logs the warning `isanager.ini line <n> ignored` and the run continues.
-  - A file that exists but cannot be read (a directory, no permission, not UTF-8) prints `cannot read <path>: <reason>` to stderr and exits 2.
+  - Any other line, or a key before the first section, logs the warning `isanager.ini line <n> ignored` and the run continues. These warnings are shown whatever the level, because a broken `level` line is exactly what would hide them (python-dotenv's warnings also showed at the default level).
+  - If the file cannot be read for any reason other than not existing (it is a directory, no permission, not UTF-8, or the config dir itself is not a directory), isanager prints `cannot read <path>: <reason>` to stderr and exits 2.
   - At debug level `<path to isanager.ini> loaded` is logged. Python's `.env not found` has no equivalent, because debug can only be switched on by a file that exists.
   - `${VAR}` expansion (Part 6) and the `docker` child environment (Part 7) only see the real process environment.
 - **Why:** in practice `.env` only held `LOG_LEVEL`. A settings file in the config dir is explicit, and it avoids building an environment overlay to make up for `std::env::set_var` being `unsafe` in Rust 2024.

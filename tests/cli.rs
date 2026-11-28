@@ -291,6 +291,9 @@ fn help_ignores_invalid_settings() {
 fn log_level_env_and_dotenv_are_ignored() {
     let mut isa = isanager();
     std::fs::write(isa.config_dir().join(".env"), "LOG_LEVEL=debug\n").unwrap();
+    // Python read `.env` from the working directory.
+    let cwd = isa.get_current_dir().expect("no working dir").to_owned();
+    std::fs::write(cwd.join(".env"), "LOG_LEVEL=debug\n").unwrap();
     isa.env("LOG_LEVEL", "debug");
     let (code, _, stderr) = run_status(&mut isa);
     assert_eq!(code, Some(0));
@@ -312,6 +315,42 @@ fn ignored_lines_are_logged_as_warnings() {
     assert!(
         lines[1].ends_with(" - WARNING - isanager.ini line 4 ignored"),
         "{stderr}"
+    );
+}
+
+/// Ignored lines are reported whatever the level, since a broken `level`
+/// line is exactly what would hide them (DECISIONS.md D20).
+#[test]
+fn ignored_lines_warn_at_default_level() {
+    let mut isa = isanager();
+    isa.write_ini("[logging]\nlevel debug\n");
+    let (code, _, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(0));
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.len(), 1, "stderr: {stderr}");
+    assert!(has_timestamp(lines[0]), "{stderr}");
+    assert!(
+        lines[0].ends_with(" - isanager - WARNING - isanager.ini line 2 ignored"),
+        "{stderr}"
+    );
+}
+
+/// A config dir that is not a directory is a settings error, not "no file".
+#[test]
+fn config_dir_that_is_a_file_exits_2() {
+    let mut isa = isanager();
+    let file = isa.root.path().join("not-a-dir");
+    std::fs::write(&file, "").unwrap();
+    isa.env("ISANAGER_CONFIG_DIR", &file);
+    let (code, stdout, stderr) = run_status(&mut isa);
+    assert_eq!(code, Some(2));
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.starts_with(&format!(
+            "cannot read {}: ",
+            file.join("isanager.ini").display()
+        )),
+        "stderr: {stderr}"
     );
 }
 

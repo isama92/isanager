@@ -33,6 +33,19 @@ fn timestamp() -> String {
     jiff::fmt::strtime::format("%Y-%m-%d %H:%M:%S,%3f", &now).unwrap_or_default()
 }
 
+/// Writes one formatted line to stderr. A failed write (e.g. a closed pipe)
+/// is ignored, never a panic.
+fn write_line(target: &str, level: Level, message: &str) {
+    let line = format_line(&timestamp(), target, level, message);
+    let _ = writeln!(std::io::stderr().lock(), "{line}");
+}
+
+/// Logs a warning whatever the configured level. Used for problems in the
+/// settings file itself, which may be what hides warnings (`DECISIONS.md` D20).
+pub fn warn_always(target: &str, message: &str) {
+    write_line(target, Level::Warn, message);
+}
+
 struct StderrLogger {
     level: LevelFilter,
 }
@@ -46,14 +59,7 @@ impl Log for StderrLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let line = format_line(
-            &timestamp(),
-            record.target(),
-            record.level(),
-            &record.args().to_string(),
-        );
-        // A failed write to stderr (e.g. a closed pipe) is ignored, never a panic.
-        let _ = writeln!(std::io::stderr().lock(), "{line}");
+        write_line(record.target(), record.level(), &record.args().to_string());
     }
 
     fn flush(&self) {
