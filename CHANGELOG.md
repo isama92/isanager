@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1](https://github.com/isama92/isanager/compare/v0.1.0...v0.1.1) - 2026-11-28
+
+### Other
+
+- remove the migration inventory, move decisions to docs/ ([#25](https://github.com/isama92/isanager/pull/25))
+- release v0.1.0 ([#23](https://github.com/isama92/isanager/pull/23))
+
 ## [0.1.0](https://github.com/isama92/isanager/releases/tag/v0.1.0) - 2026-11-28
 
 ### Other
