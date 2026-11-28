@@ -326,7 +326,7 @@ Source: `src/isanager/main.py`, root `main.py`.
 2. Set up logging (Part 2).
 3. Parse args and load config (Parts 1 and 3).
 4. Validate (Part 4). On failure stop.
-5. Dispatch on command (Parts 8 to 10).
+5. Dispatch on command (Parts 8 to 10). For `status`, pass the real stdout to `commands::status::run`, with colour from `use_color(stdout().is_terminal(), var_os("NO_COLOR"))` (Part 10d). Add end to end tests for `NO_COLOR` and for a closed pipe (`status | head -1`: silent, exit code unchanged, DECISIONS.md D27).
 6. Unknown command logs `unknown command '<cmd>'`. Unreachable in practice since the CLI restricts choices.
 
 **Decision (README TODO):** exit code. Python always exits 0. Recommended: non zero on validation failure, config load failure, and when any service command failed. Define the codes and document them.
@@ -394,7 +394,7 @@ Process and output:
 - [x] Part 10a. `status` collection, parallel (max 8), order preserved, never aborts
 - [x] Part 10b. ps JSON parsing (array and JSON lines)
 - [x] Part 10c. Summary rules (state, health, counts, uptime)
-- [ ] Part 10d. Table rendering, colours, TTY and `NO_COLOR`, broken pipe
+- [x] Part 10d. Table rendering, colours, TTY and `NO_COLOR`, broken pipe
 - [ ] Part 11. Entry point, dispatch, exit codes
 - [ ] Part 12. Packaging, docs, cleanup
 

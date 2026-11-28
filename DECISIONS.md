@@ -99,7 +99,7 @@ Exit codes used below are defined in D11.
   | Code | Meaning |
   |---|---|
   | 0 | Everything succeeded. `logs` interrupted with Ctrl+C is a success. |
-  | 1 | At least one service failed, `status` produced an error row, or the final prune failed. |
+  | 1 | At least one service failed, `status` produced an error row or could not write its table (D27), or the final prune failed. |
   | 2 | Usage or configuration error: CLI parse error, validation failure, missing or malformed `config.yaml`, invalid `LOG_LEVEL`. |
 
 - **Parts:** 1 to 4, 8 to 11.
@@ -108,7 +108,7 @@ Exit codes used below are defined in D11.
 
 - **Python:** widths counted in code points (`len`).
 - **Choice:** fix.
-- **Rust:** widths use terminal display width (`unicode-width`), so names with wide characters stay aligned. Identical to Python for ASCII.
+- **Rust:** widths use terminal display width (`unicode-width`, without its CJK ambiguous width tables), so names with wide characters stay aligned. Identical to Python for printable ASCII. Control characters can differ: `\r\n` counts as one column where Python counts two.
 - **Parts:** 10d.
 
 ## D13. Malformed `.env` lines
@@ -252,3 +252,13 @@ Exit codes used below are defined in D11.
   - When the output is unreadable, the parser's message is logged at debug under the service name, like a failing docker's stderr (Part 10a): `[<name>] <message>`. The message names the container that is wrong, counting array elements or non blank lines from 1: `[Gitea] container 7: expected value at column 1` for JSON lines, `[Gitea] expected value at line 3 column 5` for an array (located in the whole output), `[Gitea] container 2 is not a JSON object`. The row text is unchanged.
 - **Why:** a single odd service must not abort `status` for every other service (as in D7 and Part 10a), and the debug line tells what docker printed wrong when Compose changes its output.
 - **Parts:** 10b.
+
+## D27. Write errors on the `status` table
+
+- **Python:** `status` prints the table and flushes stdout. A `BrokenPipeError` (e.g. `isanager status | head -1`) is swallowed silently. Any other write error (e.g. a full disk when stdout is redirected to a file) is not caught and crashes with a traceback.
+- **Choice:** fix (confirmed by the owner on 2026-11-28 while planning Part 10d).
+- **Rust:**
+  - A closed pipe while writing or flushing the table stays silent and does not change the exit code, as in Python.
+  - Any other write error logs `cannot write the status table: <OS error>` at error, and the run exits 1 (D11). `status completed` is still logged at info.
+- **Why:** a table that could not be written is the whole output of `status` lost, so it must not look like a success, while a reader that stops early is normal use.
+- **Parts:** 10d, 11.
