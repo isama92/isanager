@@ -338,6 +338,7 @@ None of this is code logic, but it is part of "done". The Rust code lives in its
 - **README.md.** Replace the work in progress note with real docs: what the tool does, install, configuration (env list, `config.yaml` fields, `${VAR}` expansion), commands with examples, compatibility, and the Python TODO items that the decisions did not resolve. Port the content from `../isanager/README.md`.
 - **CLAUDE.md.** Make sure it describes the finished project, not the migration in progress.
 - **`.env.example`, `config.yaml.example`.** Not in this repo yet. Copy them from `../isanager` and adjust them if a decision changed a format or location.
+- **Absolute service paths.** Until DECISIONS.md D15 is resolved, a relative `path` resolves against the directory isanager is run from, not the config dir. The README and `config.yaml.example` must use absolute paths (or `${VAR}` that expands to one) in every example and explicitly recommend them.
 - **`.editorconfig`.** Copy from `../isanager` and add Rust settings if wanted.
 - **Release workflow.** Added by the user (copied from another project). Check that it builds the `isanager` binary.
 - **LICENSE.** Already present (GPL-3.0). Unchanged.

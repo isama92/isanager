@@ -1,6 +1,6 @@
 # Decisions
 
-Where the Rust isanager deliberately behaves differently from the Python reference in `../isanager`, and why. Each entry answers an item from the "Decisions to record" checklist in `RUST_MIGRATION.md` (D1 to D12) or a gap found while reading the code (D13 and later). All entries were confirmed by the project owner on 2026-11-28.
+Where the Rust isanager deliberately behaves differently from the Python reference in `../isanager`, and why. Each entry answers an item from the "Decisions to record" checklist in `RUST_MIGRATION.md` (D1 to D12) or a gap found while reading the code (D13 and later). All entries were confirmed by the project owner on 2026-11-28. Choices are "keep" (Python parity), "fix" or "defer" (known limitation, handled later).
 
 Exit codes used below are defined in D11.
 
@@ -114,3 +114,12 @@ Exit codes used below are defined in D11.
 - **Choice:** fix.
 - **Rust:** deduplicates by position in `config.yaml`. Each config entry is its own service.
 - **Parts:** 5.
+
+## D15. Relative service paths
+
+- **Python:** `path` is used as the `cwd` of the docker child as is. Because Python reads `config.yaml` from the current directory and the README wrapper `pushd`es into the repo, a relative `path` resolves against the directory holding the config.
+- **Choice:** defer (known limitation).
+- **Rust:** with D1 the config lives in the config dir, but a relative `path` still resolves against the directory isanager is run from. The same `config.yaml` can therefore point at different folders depending on where the command is run.
+- **Mitigation now:** README and `config.yaml.example` use and recommend absolute paths (Part 12).
+- **Recommended fix later:** resolve relative paths against the config dir, or reject relative paths at load time (exit 2).
+- **Parts:** 3, 6, 7, 10a, 12.
