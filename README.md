@@ -61,6 +61,7 @@ The list of services. Each service has:
 | `path` | yes | The folder holding the service's compose file. docker runs there. |
 | `name` | no | Shown in output instead of the code. Defaults to the code. |
 | `group` | no | Used with `-g` to target several services at once. |
+| `priority` | no | A whole number that sets the start order: lower numbers start first, services without one start last (see [Start and stop order](#start-and-stop-order)). |
 
 ```yaml
 services:
@@ -77,6 +78,33 @@ services:
 - After expansion, an **absolute path** is used as it is. A **relative path** starts from a folder set in `isanager.ini` (see [Where relative paths start](#where-relative-paths-start)).
 - When a service folder is not found, `level = debug` shows the full path isanager tried and what it was resolved from.
 - The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([docs/decisions.md](docs/decisions.md) D21).
+
+### Start and stop order
+
+When a command runs several services (`-a`, `-g`, or several codes), `priority` decides the order:
+
+- `up`, `recreate` and `update` go from the lowest `priority` to the highest, then the services without a `priority`.
+- `down` goes the other way round: services without a `priority` first, then from the highest to the lowest. Whatever started first stops last.
+- Services with the same `priority` keep the order they have in `config.yaml`.
+
+So give the things others depend on the lowest numbers:
+
+```yaml
+services:
+  - code: postgres
+    path: postgres
+    priority: 1
+  - code: traefik
+    path: traefik
+    priority: 1
+  - code: nextcloud
+    path: nextcloud
+    priority: 2
+  - code: metube
+    path: metube        # no priority: starts last, stops first
+```
+
+`isanager up -a` starts postgres and traefik, then nextcloud, then metube. `isanager down -a` stops metube, then nextcloud, then postgres and traefik. `priority` must be a whole number (negative is fine), anything else stops isanager with exit code 2. With `level = debug`, isanager logs the `run order:` it uses. `status` always lists services in `config.yaml` order.
 
 ### `isanager.ini`
 

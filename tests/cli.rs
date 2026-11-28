@@ -1065,3 +1065,65 @@ fn invalid_or_missing_config_file_exits_2() {
         "{stderr}"
     );
 }
+
+/// D30: `priority` orders multi-service runs: lower first and services
+/// without one last when starting, the reverse when stopping. Ties keep
+/// config order, and explicit codes and groups are ordered too.
+#[test]
+fn priority_orders_runs() {
+    let yaml = |root: &Path| {
+        let services: Vec<String> = [("app", ""), ("db", "1"), ("web", "2"), ("traefik", "1")]
+            .into_iter()
+            .map(|(code, priority)| {
+                std::fs::create_dir_all(root.join(code)).unwrap();
+                let priority = if priority.is_empty() {
+                    String::new()
+                } else {
+                    format!("    priority: {priority}\n")
+                };
+                format!(
+                    "  - code: {code}\n    group: g\n    path: {}\n{priority}",
+                    root.join(code).display()
+                )
+            })
+            .collect();
+        format!("services:\n{}", services.concat())
+    };
+    let rows: [(&[&str], &[&str]); 4] = [
+        (&["up", "-a"], &["db", "traefik", "web", "app"]),
+        (&["down", "-a"], &["app", "web", "db", "traefik"]),
+        (&["up", "app", "db"], &["db", "app"]),
+        (&["recreate", "g", "-g"], &["db", "traefik", "web", "app"]),
+    ];
+    for (args, expected) in rows {
+        let mut isa = isanager();
+        let root = isa.root.path().join("srv");
+        isa.write_config(&yaml(&root));
+        let log = log_docker_calls(&mut isa);
+        let (code, _, stderr) = run(&mut isa, args);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        let root = root.canonicalize().unwrap();
+        let dirs: Vec<String> = docker_calls(&log)
+            .iter()
+            .filter_map(|line| line.split(": ").next())
+            .map(|dir| {
+                dir.trim_start_matches(&format!("{}/", root.display()))
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(dirs, expected, "{args:?}");
+    }
+}
+
+/// D30: a priority that is not an integer stops the run with exit 2.
+#[test]
+fn non_integer_priority_exits_2() {
+    let mut isa = isanager();
+    isa.write_config("services:\n  - code: abc\n    path: /srv/abc\n    priority: first\n");
+    let (code, _, stderr) = run(&mut isa, &["up", "abc"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains("service 1 `priority` must be an integer"),
+        "{stderr}"
+    );
+}

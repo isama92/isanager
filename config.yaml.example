@@ -6,7 +6,9 @@
 #   path   the folder holding the service's compose file
 # and may have:
 #   name   shown in output instead of the code (defaults to the code)
-#   group  used with -g to target several services at once (matched case insensitively)
+#   group     used with -g to target several services at once (matched case insensitively)
+#   priority  a whole number: lower starts first, services without one start
+#             last, and down stops in the reverse order (docs/decisions.md D30)
 #
 # ${VAR} and $VAR are replaced with the environment variable VAR, which must
 # be set. An absolute path is used as it is. A relative path starts from
@@ -18,5 +20,6 @@ services:
     path: '/srv/docker/service_code'
     name: 'Optional Service Name'
     group: optional_service_group
+    priority: 1
   - code: second_service_code
     path: '${SERVICES_DIR}/second_service'

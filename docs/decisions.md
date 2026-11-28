@@ -290,3 +290,16 @@ Exit codes used below are defined in D11.
   - The folder is the parent of the path as written, symlinks are not followed. A `config_file` that is a symlink into another folder therefore anchors relative paths next to the symlink.
 - **Why:** the owner keeps the service list in the repo that holds the services, so a new service and its isanager entry are committed together. Starting relative paths next to that file makes the entries short and lets the repo be cloned anywhere.
 - **Parts:** 2, 3.
+
+## D30. Start and stop order by `priority`
+
+- **Python:** services run in config order with `-a`, and in command line order (then config order) with codes or `-g` (Part 5). There is no way to start databases or a reverse proxy before the services that need them.
+- **Choice:** fix (added on 2026-11-29 after the migration, confirmed by the owner).
+- **Rust:**
+  - Each service in `config.yaml` may have `priority`, an integer (negative allowed). Absent or `null` means no priority. Any other value is a load error, `<path>: service <n> \`priority\` must be an integer`, exit 2.
+  - After target resolution (Part 5), `up`, `update` and `recreate` run in ascending priority, then the services without one. `down` runs in the reverse rule: the services without a priority first, then descending priority, so whatever starts first stops last.
+  - It applies to every run of these commands, whether the services come from `-a`, `-g` or codes on the command line. Services with the same priority (or none) keep the order resolution gave them. `status` keeps config order, and `logs` runs one service.
+  - The summary line (D10) lists failures in the new run order. `update` still prunes once at the end (D9).
+  - At debug, `run order: <names>` is logged when more than one service runs.
+- **Why:** the owner wants databases and traefik up before the services that use them, and stopping them last avoids errors from services that lose their dependencies while shutting down.
+- **Parts:** 3, 5, 8.

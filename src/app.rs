@@ -63,7 +63,11 @@ where
         return ExitCode::from(2);
     }
     log::debug!("arguments loaded");
-    let services = targets::resolve(&cli, &config);
+    let mut services = targets::resolve(&cli, &config);
+    if order_for_command(cli.command, &mut services) && services.len() > 1 {
+        let names: Vec<&str> = services.iter().map(|s| s.display_name()).collect();
+        log::debug!("run order: {}", names.join(", "));
+    }
     let stdout = io::stdout();
     let color = status::use_color(
         stdout.is_terminal(),
@@ -131,6 +135,20 @@ fn dispatch(
     compose::run(runner, compose, services, base_dir, out)
 }
 
+/// Puts `services` in priority order for the commands that run several
+/// services one after the other (D30): `up`, `update` and `recreate` start
+/// in priority order, `down` stops in the reverse order. `status` keeps
+/// config order and `logs` runs one service. Returns whether it reordered.
+fn order_for_command(command: Command, services: &mut [&Service]) -> bool {
+    let stop = match command {
+        Command::Up | Command::Update | Command::Recreate => false,
+        Command::Down => true,
+        Command::Logs | Command::Status => return false,
+    };
+    targets::order_by_priority(services, stop);
+    true
+}
+
 /// 0 when the command succeeded, 1 when it did not (D11).
 fn exit_code(ok: bool) -> ExitCode {
     if ok {
@@ -162,6 +180,7 @@ mod tests {
             path: Some(path.to_owned()),
             name: Some("abc".to_owned()),
             group: None,
+            priority: None,
         }
     }
 
@@ -276,5 +295,37 @@ mod tests {
     fn exit_codes() {
         assert_eq!(exit_code(true), ExitCode::SUCCESS);
         assert_eq!(exit_code(false), ExitCode::FAILURE);
+    }
+
+    /// D30: only the compose commands are reordered, `down` in reverse.
+    #[test]
+    fn orders_only_compose_commands() {
+        let services: Vec<Service> = [Some(2), None, Some(1)]
+            .into_iter()
+            .enumerate()
+            .map(|(index, priority)| Service {
+                code: Some(index.to_string()),
+                priority,
+                ..Service::default()
+            })
+            .collect();
+        let rows = [
+            (Command::Up, true, ["2", "0", "1"]),
+            (Command::Update, true, ["2", "0", "1"]),
+            (Command::Recreate, true, ["2", "0", "1"]),
+            (Command::Down, true, ["1", "0", "2"]),
+            (Command::Status, false, ["0", "1", "2"]),
+            (Command::Logs, false, ["0", "1", "2"]),
+        ];
+        for (command, reordered, expected) in rows {
+            let mut refs: Vec<&Service> = services.iter().collect();
+            assert_eq!(
+                order_for_command(command, &mut refs),
+                reordered,
+                "{command:?}"
+            );
+            let codes: Vec<&str> = refs.iter().filter_map(|s| s.code.as_deref()).collect();
+            assert_eq!(codes, expected, "{command:?}");
+        }
     }
 }
