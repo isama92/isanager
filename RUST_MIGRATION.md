@@ -416,7 +416,7 @@ After the migration (manual, see Part 13, not part of the per part workflow):
 - [x] 9. Claude settings and CLAUDE.md cleaned *(agent)*
 - [x] 10. `isanager-v2` links replaced *(agent)*
 - [ ] 11. Migration docs cleaned up *(agent)*
-- [ ] 12. Release workflows enabled and tested *(you, then agent)*
+- [ ] 12. Release workflows enabled and tested *(you, then agent)* (enabled: test with the first release PR)
 
 Decisions to record (keep or fix):
 

@@ -13,13 +13,27 @@ This is the Rust rewrite of the original Python isanager. Where it behaves diffe
 
 ## Installation
 
+### From a release
+
+Each [GitHub release](https://github.com/isama92/isanager/releases) has a Linux x86_64 binary, `isanager-v<version>-x86_64-unknown-linux-gnu.tar.gz`, with a `.sha256` file next to it. Download both into a folder, then:
+
+```bash
+sha256sum -c isanager-*.tar.gz.sha256
+tar -xzf isanager-*.tar.gz
+install -Dm755 isanager ~/.local/bin/isanager
+```
+
+Any folder on your `PATH` works instead of `~/.local/bin`.
+
+### From source
+
 Install [rustup](https://rustup.rs). The repository pins its Rust version in `rust-toolchain.toml`, and rustup installs that version on the first build. Then, from a clone of this repository:
 
 ```bash
 cargo install --locked --path .
 ```
 
-This puts the `isanager` binary in `~/.cargo/bin`, which rustup adds to your `PATH`. Run the same command again to update it. Release binaries are not published yet.
+This puts the `isanager` binary in `~/.cargo/bin`, which rustup adds to your `PATH`. Run the same command again to update it.
 
 ## Configuration
 

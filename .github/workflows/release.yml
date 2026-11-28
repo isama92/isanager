@@ -2,16 +2,14 @@ name: Release
 
 # Builds the Linux binary for a published GitHub release and attaches it.
 #
-# DISABLED until the migration is finished (RUST_MIGRATION.md, Part 13).
-# Only `workflow_dispatch` is active: running it by hand builds and packages
-# the binary as a test, without uploading anything. To enable it, uncomment
-# the `release` trigger below. Releases are created by release-plz.yml, which
-# must use a PAT: a release created with GITHUB_TOKEN fires no event, so this
-# workflow would never run.
+# Releases are created by release-plz.yml, which must use a PAT: a release
+# created with GITHUB_TOKEN fires no event, so this workflow would never run.
+# Running it by hand (`workflow_dispatch`) builds and packages the binary as a
+# test, without uploading anything.
 on:
+  release:
+    types: [published]
   workflow_dispatch:
-  # release:
-  #   types: [published]
 
 permissions:
   contents: write

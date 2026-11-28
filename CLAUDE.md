@@ -70,7 +70,9 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 ## Packaging and release
 
 - `config.yaml.example` and `isanager.ini.example` are the user facing examples. The end to end test `examples_load_and_run` loads both, so keep them valid when a format changes, and keep every example `path` absolute or `${VAR}` based (D15).
-- `.github/workflows/release.yml` (builds and attaches the Linux binary to a published release) and `release-plz.yml` with `.github/release-plz.toml` (release PRs, tags and releases) are **disabled**: they only have `workflow_dispatch`. Enabling them is step 12 of Part 13 in `RUST_MIGRATION.md`. They do not run on pull requests, so they add no status checks.
+- Versioning is automated by release-plz (`.github/workflows/release-plz.yml`, `.github/release-plz.toml`) from Conventional Commit messages. Never bump `version` in `Cargo.toml` by hand: on every push to `main`, release-plz opens or updates a `chore: release X.Y.Z` PR that bumps `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md`. Merging it tags `vX.Y.Z` and publishes the GitHub release, which triggers `release.yml` to build and attach the Linux x86_64 tarball and its `.sha256`. release-plz uses the `RELEASE_PLZ_TOKEN` secret (a fine-grained PAT), so the release it creates triggers `release.yml`, which uploads with the built in `GITHUB_TOKEN`.
+- Never add `publish = false` to `Cargo.toml`: release-plz would stop tagging. crates.io publishing is off in `.github/release-plz.toml`. Because the crate is not private, `deny.toml` allows its own `GPL-3.0-or-later` through a crate scoped exception.
+- The release workflows do not run on pull requests, so they add no status checks.
 
 ## Conventions
 
@@ -88,6 +90,7 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 
 1. Create a branch from an up to date `main`, one change per branch:
    `feat/short-name`, `fix/short-name`, `chore/short-name` or `docs/short-name`.
+   The PR title is the squash commit message, so it must be a Conventional Commit (`feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`; `feat!:` or a `BREAKING CHANGE:` footer for breaking changes): release-plz picks the next version from it.
 2. Write the tests first, see them fail, then implement.
 3. Run the full quality gate. Only when it passes is the change done.
 4. Commit, push and open a PR assigned to the owner (`gh pr create --assignee @me`).
@@ -96,7 +99,7 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 7. Check that CI is green on the PR (`gh pr checks <PR number>`).
 8. When CI is green and every conversation is resolved, merge the PR with the admin bypass and clean up:
    ```bash
-   gh pr merge <PR number> --admin --squash --delete-branch
+   gh pr merge <PR number> --admin --squash --delete-branch --subject "<PR title> (#<PR number>)"
    gh pr view <PR number> --json state --jq .state   # must print MERGED before going on
    git switch main && git pull --ff-only
    git branch -D <branch>                            # only if it still exists locally

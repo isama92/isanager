@@ -1,4 +1,4 @@
-# Used by .github/workflows/release-plz.yml (disabled until Part 13).
+# Used by .github/workflows/release-plz.yml.
 [workspace]
 # Cut a git tag and a GitHub release for every version bump. The release
 # event triggers the binary build in release.yml.
@@ -14,3 +14,6 @@ publish = false
 # Find the last released version from git tags, not from crates.io, where
 # this crate has no entry (without it release-plz never opens a release PR).
 git_only = true
+# The library target only exists to serve the binary and to be tested; it is
+# not a public API, so skip cargo-semver-checks on it.
+semver_check = false
