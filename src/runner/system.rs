@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use super::Runner;
+use super::{Captured, Runner};
 
 /// Spawns real processes. The child inherits the environment of isanager
 /// (`DECISIONS.md` D20).
@@ -50,6 +50,22 @@ impl Runner for SystemRunner {
         // the terminal, with its colours, and `-f` keeps following.
         let status = Command::new(program).args(rest).current_dir(cwd).status()?;
         Ok(status.success() || interrupted.load(Ordering::SeqCst))
+    }
+
+    fn captured(&self, cwd: &Path, argv: &[&str]) -> io::Result<Captured> {
+        let (program, rest) = split_argv(argv)?;
+        // `output` reads both pipes at once, so a child filling one of them
+        // never blocks. No stdin: nothing should wait for an answer (D25).
+        let output = Command::new(program)
+            .args(rest)
+            .current_dir(cwd)
+            .stdin(Stdio::null())
+            .output()?;
+        Ok(Captured {
+            success: output.status.success(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
     }
 }
 
@@ -353,6 +369,96 @@ mod tests {
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(130), "{stdout}{stderr}");
+    }
+
+    fn captured_sh(script: &str, cwd: &Path) -> Captured {
+        SystemRunner.captured(cwd, &["sh", "-c", script]).unwrap()
+    }
+
+    /// stdout and stderr come back separately, untouched, with the status.
+    #[test]
+    fn captured_streams_and_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let rows = [
+            ("", true, "", ""),
+            (
+                "printf 'a\\n b \\n'; printf 'e\\n' >&2",
+                true,
+                "a\n b \n",
+                "e\n",
+            ),
+            ("echo err >&2; echo out; exit 4", false, "out\n", "err\n"),
+            ("exit 1", false, "", ""),
+        ];
+        for (index, (script, success, stdout, stderr)) in rows.iter().enumerate() {
+            let expected = Captured {
+                success: *success,
+                stdout: (*stdout).to_owned(),
+                stderr: (*stderr).to_owned(),
+            };
+            assert_eq!(
+                captured_sh(script, dir.path()),
+                expected,
+                "row {}",
+                index + 1
+            );
+        }
+    }
+
+    /// Bytes that are not UTF-8 become U+FFFD in both streams (D22, D25).
+    #[test]
+    fn captured_decodes_lossily() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = captured_sh(
+            "printf 'caf\\303\\251 \\377'; printf '\\376' >&2",
+            dir.path(),
+        );
+        assert_eq!(out.stdout, "caf\u{e9} \u{fffd}");
+        assert_eq!(out.stderr, "\u{fffd}");
+    }
+
+    #[test]
+    fn captured_runs_in_cwd() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = SystemRunner.captured(dir.path(), &["pwd", "-P"]).unwrap();
+        let real = dir.path().canonicalize().unwrap();
+        assert_eq!(out.stdout, format!("{}\n", real.display()));
+    }
+
+    /// The child gets an empty stdin (`DECISIONS.md` D25). Like
+    /// `stdin_is_empty`, it re-runs itself with stdin offering an answer.
+    #[test]
+    fn captured_stdin_is_empty() {
+        const INNER: &str = "ISANAGER_TEST_CAPTURED_STDIN_INNER";
+        if std::env::var_os(INNER).is_some() {
+            let dir = tempfile::tempdir().unwrap();
+            let out = captured_sh("cat; echo end", dir.path());
+            assert_eq!(out.stdout, "end\n");
+            return;
+        }
+        let mut outer = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "runner::system::tests::captured_stdin_is_empty"])
+            .env(INNER, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = outer.stdin.take().unwrap().write_all(b"y\n");
+        let out = outer.wait_with_output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{stdout}{stderr}");
+        assert!(stdout.contains("1 passed"), "{stdout}{stderr}");
+    }
+
+    #[test]
+    fn captured_spawn_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = SystemRunner.captured(dir.path(), &["isanager-test-no-such-program"]);
+        assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
+        let empty = SystemRunner.captured(dir.path(), &[]);
+        assert_eq!(empty.unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }
 
     fn sh_missing(cwd: &Path) -> io::Result<bool> {

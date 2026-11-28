@@ -391,7 +391,7 @@ Process and output:
 - [x] Part 7b. Attached execution (inherited stdio, Ctrl+C is success, wait for child)
 - [x] Part 8. `up`, `down`, `recreate`, `update` (continue on failure, `update` = 3 steps)
 - [x] Part 9. `logs` with optional `-f`
-- [ ] Part 10a. `status` collection, parallel (max 8), order preserved, never aborts
+- [x] Part 10a. `status` collection, parallel (max 8), order preserved, never aborts
 - [ ] Part 10b. ps JSON parsing (array and JSON lines)
 - [ ] Part 10c. Summary rules (state, health, counts, uptime)
 - [ ] Part 10d. Table rendering, colours, TTY and `NO_COLOR`, broken pipe
