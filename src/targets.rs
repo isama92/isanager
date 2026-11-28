@@ -27,8 +27,10 @@ pub fn resolve<'a>(cli: &Cli, config: &'a Config) -> Vec<&'a Service> {
     for target in &cli.targets {
         for service in &config.services {
             // Identity, not equality: two identical entries stay two (D14).
-            let listed = resolved.iter().any(|seen| std::ptr::eq(*seen, service));
-            if !listed && service.matches(target, cli.group) {
+            // `matches` runs first, so the scan only happens on a match.
+            if service.matches(target, cli.group)
+                && !resolved.iter().any(|seen| std::ptr::eq(*seen, service))
+            {
                 resolved.push(service);
             }
         }
