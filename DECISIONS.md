@@ -29,9 +29,9 @@ Exit codes used below are defined in D11.
 
 ## D4. Missing or malformed `config.yaml`
 
-- **Python:** logs `config.yaml not found` or `config.yaml is empty or malformed`, then crashes with `AttributeError`.
+- **Python:** logs `config.yaml not found` or `config.yaml is empty or malformed` (top level not a mapping), then crashes with `AttributeError`. A YAML syntax error crashes even earlier with a `yaml.YAMLError` traceback, because parsing is not wrapped in a `try`.
 - **Choice:** fix.
-- **Rust:** logs the same message including the resolved path and exits 2.
+- **Rust:** logs the same messages including the resolved path and exits 2. A YAML syntax error logs `config.yaml is empty or malformed` with the parser's message and location, and also exits 2.
 - **Parts:** 3, 11.
 
 ## D5. String normalisation and case sensitivity

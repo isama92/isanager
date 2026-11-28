@@ -29,6 +29,15 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install
       - run: cargo fmt --all --check
+      - name: Toolchain matches rust-version
+        run: |
+          channel=$(sed -n 's/^channel = "\([0-9]*\.[0-9]*\).*"/\1/p' rust-toolchain.toml)
+          msrv=$(sed -n 's/^rust-version = "\([0-9]*\.[0-9]*\).*"/\1/p' Cargo.toml)
+          echo "rust-toolchain.toml: $channel, Cargo.toml rust-version: $msrv"
+          if [ -z "$channel" ] || [ "$channel" != "$msrv" ]; then
+            echo "::error::Bump rust-version in Cargo.toml to match rust-toolchain.toml"
+            exit 1
+          fi
 
   clippy:
     name: Clippy

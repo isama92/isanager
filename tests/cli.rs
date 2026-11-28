@@ -7,7 +7,11 @@ fn isanager() -> Command {
 }
 
 #[test]
-fn binary_runs_and_exits_successfully() {
-    let status = isanager().status().expect("failed to spawn isanager");
+fn help_exits_successfully() {
+    // Stays valid after Part 1: `--help` exits 0 (DECISIONS.md D2).
+    let status = isanager()
+        .arg("--help")
+        .status()
+        .expect("failed to spawn isanager");
     assert!(status.success());
 }

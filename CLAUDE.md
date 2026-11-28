@@ -22,11 +22,11 @@ cargo cov                           # tests with coverage, fails below 95% lines
 cargo llvm-cov --html --open        # browsable coverage report
 ```
 
-The toolchain is pinned in `rust-toolchain.toml` (rustup installs it automatically). `cargo cov` is an alias in `.cargo/config.toml`. A hook runs `cargo fmt` after every edit.
+The toolchain is pinned in `rust-toolchain.toml` (rustup installs it automatically). Its major.minor must equal `rust-version` in `Cargo.toml`. CI checks this, and Dependabot toolchain PRs need `rust-version` bumped by hand. `cargo cov` is an alias in `.cargo/config.toml`. A hook runs `cargo fmt` after every edit.
 
 ## Quality gate
 
-Run all five before ticking a part or claiming anything is done. CI runs exactly the same commands (`.github/workflows/ci.yml`), so a green gate locally means green CI.
+Run all five before ticking a part or claiming anything is done. CI runs exactly the same commands (`.github/workflows/ci.yml`) on the same pinned toolchain. CI can still differ when your local `cargo-llvm-cov` or `cargo-deny` version differs from the one CI installs, or when a new RustSec advisory is published, so always confirm CI on the PR.
 
 ```bash
 cargo fmt --all --check
@@ -38,7 +38,7 @@ cargo deny check
 
 If you change one of these commands, change it in CI in the same commit.
 
-Coverage is measured with `cargo-llvm-cov`, threshold 95% lines. Excluded: `tests/` only (test code, helpers and fixtures). Coverage from the `isanager` binary spawned by the end to end tests counts, so `main.rs` and process spawning are not excluded. `#[coverage(off)]` is unstable, so a new exclusion means a separate file added to the regex in `.cargo/config.toml`, and it needs a `DECISIONS.md` entry and the owner's approval first.
+Coverage is measured with `cargo-llvm-cov`, threshold 95% lines. Excluded: `tests/` only (test code, helpers and fixtures), which cargo-llvm-cov leaves out by default. Coverage from the `isanager` binary spawned by the end to end tests counts, so `main.rs` and process spawning are not excluded. `#[coverage(off)]` is unstable, so a new exclusion means a separate file plus an `--ignore-filename-regex` anchored to the workspace in `.cargo/config.toml`, and it needs a `DECISIONS.md` entry and the owner's approval first.
 
 ## Architecture
 

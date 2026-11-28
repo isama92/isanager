@@ -410,15 +410,15 @@ After the migration (manual, see Part 13, not part of the per part workflow):
 
 Decisions to record (keep or fix):
 
-- [ ] Config and `.env` location (CWD or elsewhere)
-- [ ] `-h` behaviour
-- [ ] Invalid `LOG_LEVEL` handling
-- [ ] Missing or malformed `config.yaml` crash
-- [ ] String normalisation and case sensitivity of `code`/`group`
-- [ ] Pure validation (move `name` defaulting to load)
-- [ ] Per service error handling in `execute` instead of aborting the batch
-- [ ] `update` short circuit when `pull` fails
-- [ ] `docker image prune` once vs per service
-- [ ] End of run summary line
-- [ ] Non zero exit codes
-- [ ] Column width by code points vs display width
+- [x] Config and `.env` location (CWD or elsewhere) (DECISIONS.md D1)
+- [x] `-h` behaviour (DECISIONS.md D2)
+- [x] Invalid `LOG_LEVEL` handling (DECISIONS.md D3)
+- [x] Missing or malformed `config.yaml` crash (DECISIONS.md D4)
+- [x] String normalisation and case sensitivity of `code`/`group` (DECISIONS.md D5)
+- [x] Pure validation (move `name` defaulting to load) (DECISIONS.md D6)
+- [x] Per service error handling in `execute` instead of aborting the batch (DECISIONS.md D7)
+- [x] `update` short circuit when `pull` fails (DECISIONS.md D8)
+- [x] `docker image prune` once vs per service (DECISIONS.md D9)
+- [x] End of run summary line (DECISIONS.md D10)
+- [x] Non zero exit codes (DECISIONS.md D11)
+- [x] Column width by code points vs display width (DECISIONS.md D12)
