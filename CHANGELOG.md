@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0](https://github.com/isama92/isanager/releases/tag/v0.1.0) - 2026-11-28
+
+### Other
+
+- enable release-plz and the release workflow ([#21](https://github.com/isama92/isanager/pull/21))
+- post rename cleanup of the Claude setup and isanager-v2 links ([#20](https://github.com/isama92/isanager/pull/20))
+- Part 12: packaging, docs and repo hygiene ([#19](https://github.com/isama92/isanager/pull/19))
+- Part 11: entry point, dispatch and exit codes ([#18](https://github.com/isama92/isanager/pull/18))
+- Part 10d: table rendering, colours, NO_COLOR and broken pipe ([#17](https://github.com/isama92/isanager/pull/17))
+- Part 10c: summary rules ([#16](https://github.com/isama92/isanager/pull/16))
+- Part 10b: ps JSON parsing ([#15](https://github.com/isama92/isanager/pull/15))
+- Part 10a: status collection ([#14](https://github.com/isama92/isanager/pull/14))
+- Part 9: logs with optional -f ([#13](https://github.com/isama92/isanager/pull/13))
+- Part 8: up, down, recreate and update ([#12](https://github.com/isama92/isanager/pull/12))
+- Part 7b: attached execution ([#11](https://github.com/isama92/isanager/pull/11))
+- Give docker no stdin in captured execution (D23) ([#10](https://github.com/isama92/isanager/pull/10))
+- Part 7a: captured execution with merged streams ([#9](https://github.com/isama92/isanager/pull/9))
+- Part 6: ${VAR} expansion in service paths ([#8](https://github.com/isama92/isanager/pull/8))
+- Part 5: target resolution ([#7](https://github.com/isama92/isanager/pull/7))
+- Part 4: validation of the command line against config.yaml ([#6](https://github.com/isama92/isanager/pull/6))
+- Part 3: config.yaml loading and service model ([#5](https://github.com/isama92/isanager/pull/5))
+- Part 2: isanager.ini settings and stderr logging ([#4](https://github.com/isama92/isanager/pull/4))
+- Part 1: CLI parsing ([#3](https://github.com/isama92/isanager/pull/3))
+- Add CodeRabbit as second reviewer ([#2](https://github.com/isama92/isanager/pull/2))
+- Project setup: toolchain, quality gate, coverage, CI, decisions ([#1](https://github.com/isama92/isanager/pull/1))
+- init rust
+- claude settings, gitignore, gitattr
+- Add LICENSE
+- first commit
