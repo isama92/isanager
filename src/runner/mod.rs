@@ -31,6 +31,16 @@ pub trait Runner {
     /// The process could not be started (program not found, permission
     /// denied, ...) or its output could not be read.
     fn merged(&self, cwd: &Path, argv: &[&str], on_line: &mut dyn FnMut(&str)) -> io::Result<bool>;
+
+    /// Runs `argv` in `cwd` attached to the terminal (Part 7b): the child
+    /// inherits stdin, stdout and stderr. Returns once the child has exited,
+    /// `true` for exit status 0 or when Ctrl+C arrived while it ran
+    /// (`DECISIONS.md` D24).
+    ///
+    /// # Errors
+    ///
+    /// The process could not be started or waited for.
+    fn attached(&self, cwd: &Path, argv: &[&str]) -> io::Result<bool>;
 }
 
 /// Why a service path cannot be used as the working directory.
@@ -123,8 +133,7 @@ where
             log(Level::Error, &output.join("\n"));
         }
         if let Err(err) = result {
-            let program = argv.first().copied().unwrap_or_default();
-            log(Level::Error, &format!("cannot run {program}: {err}"));
+            log(Level::Error, &cannot_run(argv, &err));
         }
     }
     for question in declined {
@@ -138,6 +147,56 @@ where
         );
     }
     ok
+}
+
+/// Python's `attach(path, cmd)` (Part 7b): runs `argv` in the service
+/// `path` attached to the terminal, so docker writes straight to it, and
+/// reports whether it exited 0. Ctrl+C while attached is a success. A path or
+/// spawn problem is logged at error and fails only this call (`DECISIONS.md`
+/// D7, D22). A non zero exit logs nothing: docker's own stderr already
+/// reached the terminal.
+pub fn attach(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
+    attach_with(
+        runner,
+        path,
+        argv,
+        |name| std::env::var_os(name),
+        &mut |level, message| log::log!(level, "{message}"),
+    )
+}
+
+/// The logic of [`attach`], with the env lookup and the log sink injected.
+fn attach_with<F>(
+    runner: &dyn Runner,
+    path: &str,
+    argv: &[&str],
+    lookup: F,
+    log: &mut dyn FnMut(Level, &str),
+) -> bool
+where
+    F: Fn(&str) -> Option<OsString>,
+{
+    let cwd = match resolve_cwd(path, lookup) {
+        Ok(cwd) => cwd,
+        Err(err) => {
+            log(Level::Error, &err.to_string());
+            return false;
+        }
+    };
+    match runner.attached(&cwd, argv) {
+        Ok(ok) => ok,
+        Err(err) => {
+            log(Level::Error, &cannot_run(argv, &err));
+            false
+        }
+    }
+}
+
+/// The message for a process that could not be started or read
+/// (`DECISIONS.md` D22).
+fn cannot_run(argv: &[&str], err: &io::Error) -> String {
+    let program = argv.first().copied().unwrap_or_default();
+    format!("cannot run {program}: {err}")
 }
 
 /// The end of the only question Compose asks (volume config changed). With
@@ -419,6 +478,111 @@ mod tests {
         for (index, (path, expected)) in rows.iter().enumerate() {
             assert_eq!(&resolve_cwd(path, lookup), expected, "row {}", index + 1);
         }
+    }
+
+    /// Runs `attach_with` in `path` and returns the result and everything
+    /// logged.
+    fn run_attach(runner: &FakeRunner, path: &str) -> (bool, Logged) {
+        let mut logged = Vec::new();
+        let ok = attach_with(runner, path, LOGS, no_env, &mut |l, m| {
+            logged.push((l, m.to_owned()));
+        });
+        (ok, logged)
+    }
+
+    const LOGS: &[&str] = &["docker", "compose", "logs", "-f"];
+
+    /// The runner's verdict is the result, and nothing is logged: docker
+    /// wrote to the terminal itself. Ctrl+C is reported as `Ok(true)` by the
+    /// real runner, so it is the first row here.
+    #[test]
+    fn attach_outcomes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        let rows = [(Response::ok(&[]), true), (Response::failed(&[]), false)];
+        for (index, (response, want_ok)) in rows.iter().enumerate() {
+            let runner = FakeRunner::new([response.clone()]);
+            let (ok, logged) = run_attach(&runner, path);
+            assert_eq!(ok, *want_ok, "row {}", index + 1);
+            assert_eq!(logged, Logged::new(), "row {}", index + 1);
+            let argv = LOGS.iter().map(|arg| (*arg).to_owned()).collect();
+            assert_eq!(
+                runner.calls(),
+                vec![(dir.path().to_owned(), argv)],
+                "row {}",
+                index + 1
+            );
+        }
+    }
+
+    #[test]
+    fn attach_passes_expanded_cwd() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().to_str().unwrap().to_owned();
+        let runner = FakeRunner::new([]);
+        let ok = attach_with(
+            &runner,
+            "${BASE}",
+            LOGS,
+            |name| (name == "BASE").then(|| OsString::from(&base)),
+            &mut |_, _| {},
+        );
+        assert!(ok);
+        assert_eq!(runner.calls().first().unwrap().0, dir.path());
+    }
+
+    /// Path problems fail the call without spawning anything (D7, D22).
+    #[test]
+    fn attach_path_errors_skip_the_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let missing = dir.path().join("missing");
+        let rows = [
+            (
+                "${NOPE}/app".to_owned(),
+                "environment variable 'NOPE' is required, used in '${NOPE}/app'".to_owned(),
+            ),
+            (
+                file.to_str().unwrap().to_owned(),
+                format!("path not found: {}", file.display()),
+            ),
+            (
+                missing.to_str().unwrap().to_owned(),
+                format!("path not found: {}", missing.display()),
+            ),
+        ];
+        for (index, (path, message)) in rows.iter().enumerate() {
+            let runner = FakeRunner::new([]);
+            let (ok, logged) = run_attach(&runner, path);
+            assert!(!ok, "row {}", index + 1);
+            assert_eq!(logged, error(message), "row {}", index + 1);
+            assert!(runner.calls().is_empty(), "row {}", index + 1);
+        }
+    }
+
+    #[test]
+    fn attach_spawn_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        let runner = FakeRunner::new([Response::spawn_error(io::ErrorKind::NotFound)]);
+        let (ok, logged) = run_attach(&runner, path);
+        assert!(!ok);
+        let reason = io::Error::from(io::ErrorKind::NotFound);
+        assert_eq!(logged, error(&format!("cannot run docker: {reason}")));
+    }
+
+    /// The public wrapper reads the real environment and logger: only the
+    /// result is checked.
+    #[test]
+    fn attach_wrapper() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        let runner = FakeRunner::new([Response::ok(&[]), Response::failed(&[])]);
+        assert!(attach(&runner, path, LOGS));
+        assert!(!attach(&runner, path, LOGS));
+        assert!(!attach(&runner, "${ISANAGER_TEST_UNSET_VAR}", LOGS));
+        assert_eq!(runner.calls().len(), 2);
     }
 
     /// The public wrapper reads the real environment and logger. Nothing is

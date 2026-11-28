@@ -68,18 +68,29 @@ impl FakeRunner {
     }
 }
 
-impl Runner for FakeRunner {
-    fn merged(&self, cwd: &Path, argv: &[&str], on_line: &mut dyn FnMut(&str)) -> io::Result<bool> {
+impl FakeRunner {
+    /// Records the call and returns the next queued response.
+    fn next(&self, cwd: &Path, argv: &[&str]) -> Response {
         let argv = argv.iter().map(|arg| (*arg).to_owned()).collect();
         self.calls.borrow_mut().push((cwd.to_owned(), argv));
-        let response = self
-            .responses
+        self.responses
             .borrow_mut()
             .pop_front()
-            .unwrap_or_else(|| Response::ok(&[]));
+            .unwrap_or_else(|| Response::ok(&[]))
+    }
+}
+
+impl Runner for FakeRunner {
+    fn merged(&self, cwd: &Path, argv: &[&str], on_line: &mut dyn FnMut(&str)) -> io::Result<bool> {
+        let response = self.next(cwd, argv);
         for line in &response.lines {
             on_line(line);
         }
         response.result.map_err(io::Error::from)
+    }
+
+    /// Lines are ignored: an attached child writes to the terminal.
+    fn attached(&self, cwd: &Path, argv: &[&str]) -> io::Result<bool> {
+        self.next(cwd, argv).result.map_err(io::Error::from)
     }
 }
