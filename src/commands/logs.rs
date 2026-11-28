@@ -6,6 +6,8 @@
 //! success (`docs/decisions.md` D24). Unlike `up` and friends there is no summary
 //! line (D10 covers only those): docker's own output is the result.
 
+use std::path::Path;
+
 use log::Level;
 
 use crate::config::Service;
@@ -20,11 +22,16 @@ const LOGS_FOLLOW: &[&str] = &["docker", "compose", "logs", "-f"];
 /// whether it succeeded. Validation guarantees exactly one service (Part 4
 /// rule 2); with none, rule 2's message is logged at error, nothing runs and
 /// the result is a failure.
-pub fn run(runner: &dyn Runner, services: &[&Service], follow: bool) -> bool {
+pub fn run(
+    runner: &dyn Runner,
+    services: &[&Service],
+    base_dir: Option<&Path>,
+    follow: bool,
+) -> bool {
     run_with(
         services,
         follow,
-        &mut |path, argv| runner::attach(runner, path, argv),
+        &mut |path, argv| runner::attach(runner, path, base_dir, argv),
         &mut |level, message| log::log!(level, "{message}"),
     )
 }
@@ -202,7 +209,12 @@ mod tests {
         ];
         for (index, (response, follow, argv, expected)) in rows.into_iter().enumerate() {
             let runner = FakeRunner::new([response]);
-            assert_eq!(run(&runner, &[&a], follow), expected, "row {}", index + 1);
+            assert_eq!(
+                run(&runner, &[&a], None, follow),
+                expected,
+                "row {}",
+                index + 1
+            );
             let argv: Vec<String> = argv.iter().map(|arg| (*arg).to_owned()).collect();
             assert_eq!(
                 runner.calls(),

@@ -8,9 +8,10 @@
 #   name   shown in output instead of the code (defaults to the code)
 #   group  used with -g to target several services at once (matched case insensitively)
 #
-# Use absolute paths. A relative path is resolved against the directory
-# isanager is run from, not against this file (docs/decisions.md D15).
-# ${VAR} is replaced with the environment variable VAR, which must be set.
+# ${VAR} and $VAR are replaced with the environment variable VAR, which must
+# be set. An absolute path is used as it is. A relative path starts from
+# base_dir in isanager.ini, or from the directory isanager is run from when
+# base_dir is not set (docs/decisions.md D15).
 services:
   - code: service_code
     path: '/srv/docker/service_code'

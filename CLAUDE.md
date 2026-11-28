@@ -49,12 +49,12 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 | Module | Part | Role |
 |---|---|---|
 | `cli.rs` | 1 | clap derive, lowercasing |
-| `settings.rs`, `logging.rs` | 0, 2 | config dir (D1), `isanager.ini` log level (D20), stderr logger |
+| `settings.rs`, `logging.rs` | 0, 2 | config dir (D1), `isanager.ini` log level (D20) and `base_dir` (D15), stderr logger |
 | `config.rs` | 3 | YAML loading, typed `Service` model |
 | `validate.rs` | 4 | ordered rules as a `ValidationError` enum |
 | `targets.rs` | 5 | target resolution |
-| `expand.rs` | 6 | `${VAR}` expansion with an injected env lookup |
-| `runner/mod.rs`, `runner/system.rs`, `runner/fake.rs` | 7 | `Runner` trait (the docker seam), the real implementation and the test `FakeRunner` |
+| `expand.rs` | 6 | `${VAR}` and `$VAR` expansion (D28) with an injected env lookup |
+| `runner/mod.rs`, `runner/system.rs`, `runner/fake.rs` | 7 | `Runner` trait (the docker seam), service path resolution (`resolve_cwd`, D15), the real implementation and the test `FakeRunner` |
 | `commands/mod.rs`, `commands/compose.rs`, `commands/logs.rs` | 8, 9 | `up`, `down`, `update`, `recreate`, `logs` |
 | `commands/status/` (`collect.rs`, `ps.rs`, `summary.rs`, `table.rs`) | 10a to 10d | `status`: parallel collection, ps JSON parsing, summary rules, table rendering |
 | `app.rs` | 11 | dispatch and exit codes (D11) |

@@ -65,31 +65,97 @@ pub trait Runner: Sync {
     fn captured(&self, cwd: &Path, argv: &[&str]) -> io::Result<Captured>;
 }
 
+/// What a service path was resolved against (`docs/decisions.md` D15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Anchor {
+    /// The expanded path was already absolute.
+    Absolute,
+    /// A relative path, joined to `[services] base_dir`.
+    BaseDir(PathBuf),
+    /// A relative path without a base dir: it starts from the current
+    /// directory.
+    CurrentDir,
+}
+
 /// Why a service path cannot be used as the working directory.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CwdError {
     #[error(transparent)]
     MissingVar(#[from] ExpandError),
-    /// The expanded path does not exist or is not a directory.
-    #[error("path not found: {}", .0.display())]
-    NotADirectory(PathBuf),
+    /// The resolved path does not exist or is not a directory. `written` is
+    /// the path as in `config.yaml`.
+    #[error("path not found: {}", .resolved.display())]
+    NotADirectory {
+        written: String,
+        resolved: PathBuf,
+        anchor: Anchor,
+    },
 }
 
-/// Expands `${VAR}` in `path` (Part 6) and checks that the result is a
-/// directory.
+impl CwdError {
+    /// For a path that is not a directory, the debug line that shows the path
+    /// as written, the absolute path it resolved to and what it was resolved
+    /// against (D28).
+    #[must_use]
+    pub fn detail(&self) -> Option<String> {
+        let Self::NotADirectory {
+            written,
+            resolved,
+            anchor,
+        } = self
+        else {
+            return None;
+        };
+        let absolute = std::path::absolute(resolved).unwrap_or_else(|_| resolved.clone());
+        let from = match anchor {
+            Anchor::Absolute => String::new(),
+            Anchor::BaseDir(dir) => format!(" (relative to base_dir {})", dir.display()),
+            Anchor::CurrentDir => std::env::current_dir().map_or_else(
+                |_| " (relative to the current directory)".to_owned(),
+                |dir| format!(" (relative to the current directory {})", dir.display()),
+            ),
+        };
+        Some(format!(
+            "path not found: '{written}' resolved to {}{from}",
+            absolute.display()
+        ))
+    }
+}
+
+/// Expands `${VAR}` and `$VAR` in `path` (Part 6, D28), joins a relative
+/// result to `base_dir` when there is one (D15), and checks that the result is
+/// a directory. An absolute result is used as it is, and a relative one
+/// without `base_dir` starts from the current directory.
 ///
 /// # Errors
 ///
 /// See [`CwdError`].
-pub fn resolve_cwd<F>(path: &str, lookup: F) -> Result<PathBuf, CwdError>
+pub fn resolve_cwd<F>(path: &str, base_dir: Option<&Path>, lookup: F) -> Result<PathBuf, CwdError>
 where
     F: Fn(&str) -> Option<OsString>,
 {
-    let cwd = expand(path, lookup)?;
+    let expanded = expand(path, lookup)?;
+    let (cwd, anchor) = match base_dir {
+        _ if expanded.is_absolute() => (expanded, Anchor::Absolute),
+        Some(base) => (base.join(&expanded), Anchor::BaseDir(base.to_owned())),
+        None => (expanded, Anchor::CurrentDir),
+    };
     if cwd.is_dir() {
         Ok(cwd)
     } else {
-        Err(CwdError::NotADirectory(cwd))
+        Err(CwdError::NotADirectory {
+            written: path.to_owned(),
+            resolved: cwd,
+            anchor,
+        })
+    }
+}
+
+/// Logs a path problem at error, then its [`CwdError::detail`] at debug.
+fn log_cwd_error(err: &CwdError, log: &mut dyn FnMut(Level, &str)) {
+    log(Level::Error, &err.to_string());
+    if let Some(detail) = err.detail() {
+        log(Level::Debug, &detail);
     }
 }
 
@@ -100,10 +166,11 @@ where
 /// error and fails only this call (`docs/decisions.md` D7, D22). A Compose
 /// question answered no for lack of stdin is warned about whatever the
 /// level (D23).
-pub fn execute(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
+pub fn execute(runner: &dyn Runner, path: &str, base_dir: Option<&Path>, argv: &[&str]) -> bool {
     capture(
         runner,
         path,
+        base_dir,
         argv,
         |name| std::env::var_os(name),
         log::log_enabled!(Level::Debug),
@@ -120,6 +187,7 @@ pub fn execute(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
 fn capture<F>(
     runner: &dyn Runner,
     path: &str,
+    base_dir: Option<&Path>,
     argv: &[&str],
     lookup: F,
     debug_enabled: bool,
@@ -128,10 +196,10 @@ fn capture<F>(
 where
     F: Fn(&str) -> Option<OsString>,
 {
-    let cwd = match resolve_cwd(path, lookup) {
+    let cwd = match resolve_cwd(path, base_dir, lookup) {
         Ok(cwd) => cwd,
         Err(err) => {
-            log(Level::Error, &err.to_string());
+            log_cwd_error(&err, log);
             return false;
         }
     };
@@ -177,10 +245,11 @@ where
 /// spawn problem is logged at error and fails only this call (`docs/decisions.md`
 /// D7, D22). A non zero exit logs nothing: docker's own stderr already
 /// reached the terminal.
-pub fn attach(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
+pub fn attach(runner: &dyn Runner, path: &str, base_dir: Option<&Path>, argv: &[&str]) -> bool {
     attach_with(
         runner,
         path,
+        base_dir,
         argv,
         |name| std::env::var_os(name),
         &mut |level, message| log::log!(level, "{message}"),
@@ -191,6 +260,7 @@ pub fn attach(runner: &dyn Runner, path: &str, argv: &[&str]) -> bool {
 fn attach_with<F>(
     runner: &dyn Runner,
     path: &str,
+    base_dir: Option<&Path>,
     argv: &[&str],
     lookup: F,
     log: &mut dyn FnMut(Level, &str),
@@ -198,10 +268,10 @@ fn attach_with<F>(
 where
     F: Fn(&str) -> Option<OsString>,
 {
-    let cwd = match resolve_cwd(path, lookup) {
+    let cwd = match resolve_cwd(path, base_dir, lookup) {
         Ok(cwd) => cwd,
         Err(err) => {
-            log(Level::Error, &err.to_string());
+            log_cwd_error(&err, log);
             return false;
         }
     };
@@ -249,9 +319,17 @@ mod tests {
     /// everything logged.
     fn run(runner: &FakeRunner, path: &str, debug_enabled: bool) -> (bool, Logged) {
         let mut logged = Vec::new();
-        let ok = capture(runner, path, ARGV, no_env, debug_enabled, &mut |l, m| {
-            logged.push((l, m.to_owned()));
-        });
+        let ok = capture(
+            runner,
+            path,
+            None,
+            ARGV,
+            no_env,
+            debug_enabled,
+            &mut |l, m| {
+                logged.push((l, m.to_owned()));
+            },
+        );
         (ok, logged)
     }
 
@@ -418,6 +496,7 @@ mod tests {
         let ok = capture(
             &runner,
             "${BASE}",
+            None,
             ARGV,
             |name| (name == "BASE").then(|| OsString::from(&base)),
             false,
@@ -436,25 +515,28 @@ mod tests {
         let file = dir.path().join("file");
         std::fs::write(&file, "").unwrap();
         let missing = dir.path().join("missing");
+        let not_found = |path: &Path| {
+            let mut logged = error(&format!("path not found: {}", path.display()));
+            logged.extend(debug(&[&format!(
+                "path not found: '{}' resolved to {}",
+                path.display(),
+                path.display()
+            )]));
+            logged
+        };
         let rows = [
             (
                 "${NOPE}/app".to_owned(),
-                "environment variable 'NOPE' is required, used in '${NOPE}/app'".to_owned(),
+                error("environment variable 'NOPE' is required, used in '${NOPE}/app'"),
             ),
-            (
-                file.to_str().unwrap().to_owned(),
-                format!("path not found: {}", file.display()),
-            ),
-            (
-                missing.to_str().unwrap().to_owned(),
-                format!("path not found: {}", missing.display()),
-            ),
+            (file.to_str().unwrap().to_owned(), not_found(&file)),
+            (missing.to_str().unwrap().to_owned(), not_found(&missing)),
         ];
-        for (index, (path, message)) in rows.iter().enumerate() {
+        for (index, (path, expected)) in rows.iter().enumerate() {
             let runner = FakeRunner::new([]);
             let (ok, logged) = run(&runner, path, true);
             assert!(!ok, "row {}", index + 1);
-            assert_eq!(logged, error(message), "row {}", index + 1);
+            assert_eq!(&logged, expected, "row {}", index + 1);
             assert!(runner.calls().is_empty(), "row {}", index + 1);
         }
     }
@@ -471,18 +553,36 @@ mod tests {
         assert_eq!(logged, error(&format!("cannot run docker: {reason}")));
     }
 
+    fn not_a_dir(written: &str, resolved: &Path, anchor: Anchor) -> Result<PathBuf, CwdError> {
+        Err(CwdError::NotADirectory {
+            written: written.to_owned(),
+            resolved: resolved.to_owned(),
+            anchor,
+        })
+    }
+
+    /// Rows: path as written, base dir, expected result (D15, D28).
     #[test]
     fn resolves_cwd() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_str().unwrap().to_owned();
+        let base = dir.path().join("base");
+        std::fs::create_dir_all(base.join("svc")).unwrap();
         let file = dir.path().join("file");
         std::fs::write(&file, "").unwrap();
-        let lookup = |name: &str| (name == "ROOT").then(|| OsString::from(&root));
-        let rows: Vec<(String, Result<PathBuf, CwdError>)> = vec![
-            (root.clone(), Ok(dir.path().to_owned())),
-            ("${ROOT}".to_owned(), Ok(dir.path().to_owned())),
+        let lookup = |name: &str| match name {
+            "ROOT" => Some(OsString::from(&root)),
+            "SUB" => Some(OsString::from("svc")),
+            _ => None,
+        };
+        let some_base = Some(base.as_path());
+        let rows: Vec<(String, Option<&Path>, Result<PathBuf, CwdError>)> = vec![
+            (root.clone(), None, Ok(dir.path().to_owned())),
+            ("${ROOT}".to_owned(), None, Ok(dir.path().to_owned())),
+            ("$ROOT".to_owned(), None, Ok(dir.path().to_owned())),
             (
                 "${X}/a".to_owned(),
+                None,
                 Err(CwdError::MissingVar(ExpandError::MissingVar {
                     name: "X".to_owned(),
                     path: "${X}/a".to_owned(),
@@ -490,15 +590,86 @@ mod tests {
             ),
             (
                 "${ROOT}/file".to_owned(),
-                Err(CwdError::NotADirectory(file.clone())),
+                None,
+                not_a_dir("${ROOT}/file", &file, Anchor::Absolute),
             ),
             (
                 "${ROOT}/missing".to_owned(),
-                Err(CwdError::NotADirectory(dir.path().join("missing"))),
+                None,
+                not_a_dir(
+                    "${ROOT}/missing",
+                    &dir.path().join("missing"),
+                    Anchor::Absolute,
+                ),
+            ),
+            // An absolute path ignores the base dir.
+            ("$ROOT".to_owned(), some_base, Ok(dir.path().to_owned())),
+            // A relative path starts from the base dir, after expansion.
+            ("svc".to_owned(), some_base, Ok(base.join("svc"))),
+            ("$SUB".to_owned(), some_base, Ok(base.join("svc"))),
+            (
+                "nope".to_owned(),
+                some_base,
+                not_a_dir("nope", &base.join("nope"), Anchor::BaseDir(base.clone())),
+            ),
+            // Without a base dir it stays relative to the current directory.
+            (
+                "isanager-no-such-dir".to_owned(),
+                None,
+                not_a_dir(
+                    "isanager-no-such-dir",
+                    Path::new("isanager-no-such-dir"),
+                    Anchor::CurrentDir,
+                ),
             ),
         ];
-        for (index, (path, expected)) in rows.iter().enumerate() {
-            assert_eq!(&resolve_cwd(path, lookup), expected, "row {}", index + 1);
+        for (index, (path, base_dir, expected)) in rows.iter().enumerate() {
+            assert_eq!(
+                &resolve_cwd(path, *base_dir, lookup),
+                expected,
+                "row {}",
+                index + 1
+            );
+        }
+    }
+
+    #[test]
+    fn not_found_detail() {
+        let cwd = std::env::current_dir().unwrap();
+        let rows = [
+            (
+                not_a_dir("/srv/x", Path::new("/srv/x"), Anchor::Absolute),
+                Some("path not found: '/srv/x' resolved to /srv/x".to_owned()),
+            ),
+            (
+                not_a_dir(
+                    "$S/x",
+                    Path::new("/base/svc/x"),
+                    Anchor::BaseDir(PathBuf::from("/base")),
+                ),
+                Some(
+                    "path not found: '$S/x' resolved to /base/svc/x (relative to base_dir /base)"
+                        .to_owned(),
+                ),
+            ),
+            (
+                not_a_dir("rel", Path::new("rel"), Anchor::CurrentDir),
+                Some(format!(
+                    "path not found: 'rel' resolved to {} (relative to the current directory {})",
+                    cwd.join("rel").display(),
+                    cwd.display()
+                )),
+            ),
+            (
+                Err(CwdError::MissingVar(ExpandError::MissingVar {
+                    name: "X".to_owned(),
+                    path: "$X".to_owned(),
+                })),
+                None,
+            ),
+        ];
+        for (index, (err, expected)) in rows.into_iter().enumerate() {
+            assert_eq!(err.unwrap_err().detail(), expected, "row {}", index + 1);
         }
     }
 
@@ -506,7 +677,7 @@ mod tests {
     /// logged.
     fn run_attach(runner: &FakeRunner, path: &str) -> (bool, Logged) {
         let mut logged = Vec::new();
-        let ok = attach_with(runner, path, LOGS, no_env, &mut |l, m| {
+        let ok = attach_with(runner, path, None, LOGS, no_env, &mut |l, m| {
             logged.push((l, m.to_owned()));
         });
         (ok, logged)
@@ -545,6 +716,7 @@ mod tests {
         let ok = attach_with(
             &runner,
             "${BASE}",
+            None,
             LOGS,
             |name| (name == "BASE").then(|| OsString::from(&base)),
             &mut |_, _| {},
@@ -560,25 +732,28 @@ mod tests {
         let file = dir.path().join("file");
         std::fs::write(&file, "").unwrap();
         let missing = dir.path().join("missing");
+        let not_found = |path: &Path| {
+            let mut logged = error(&format!("path not found: {}", path.display()));
+            logged.extend(debug(&[&format!(
+                "path not found: '{}' resolved to {}",
+                path.display(),
+                path.display()
+            )]));
+            logged
+        };
         let rows = [
             (
                 "${NOPE}/app".to_owned(),
-                "environment variable 'NOPE' is required, used in '${NOPE}/app'".to_owned(),
+                error("environment variable 'NOPE' is required, used in '${NOPE}/app'"),
             ),
-            (
-                file.to_str().unwrap().to_owned(),
-                format!("path not found: {}", file.display()),
-            ),
-            (
-                missing.to_str().unwrap().to_owned(),
-                format!("path not found: {}", missing.display()),
-            ),
+            (file.to_str().unwrap().to_owned(), not_found(&file)),
+            (missing.to_str().unwrap().to_owned(), not_found(&missing)),
         ];
-        for (index, (path, message)) in rows.iter().enumerate() {
+        for (index, (path, expected)) in rows.iter().enumerate() {
             let runner = FakeRunner::new([]);
             let (ok, logged) = run_attach(&runner, path);
             assert!(!ok, "row {}", index + 1);
-            assert_eq!(logged, error(message), "row {}", index + 1);
+            assert_eq!(&logged, expected, "row {}", index + 1);
             assert!(runner.calls().is_empty(), "row {}", index + 1);
         }
     }
@@ -601,9 +776,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_str().unwrap();
         let runner = FakeRunner::new([Response::ok(&[]), Response::failed(&[])]);
-        assert!(attach(&runner, path, LOGS));
-        assert!(!attach(&runner, path, LOGS));
-        assert!(!attach(&runner, "${ISANAGER_TEST_UNSET_VAR}", LOGS));
+        assert!(attach(&runner, path, None, LOGS));
+        assert!(!attach(&runner, path, None, LOGS));
+        assert!(!attach(&runner, "${ISANAGER_TEST_UNSET_VAR}", None, LOGS));
         assert_eq!(runner.calls().len(), 2);
     }
 
@@ -619,9 +794,9 @@ mod tests {
             // Goes through the always shown warning (written to stderr).
             Response::ok(&["Recreate (data will be lost)?"]),
         ]);
-        assert!(execute(&runner, path, ARGV));
-        assert!(!execute(&runner, path, ARGV));
-        assert!(execute(&runner, path, ARGV));
+        assert!(execute(&runner, path, None, ARGV));
+        assert!(!execute(&runner, path, None, ARGV));
+        assert!(execute(&runner, path, None, ARGV));
         assert_eq!(runner.calls().len(), 3);
     }
 }

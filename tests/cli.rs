@@ -860,3 +860,98 @@ fn examples_load_and_run() {
         "second service not up:\n{stdout}"
     );
 }
+
+/// D15: a relative service path starts from `[services] base_dir`, which is
+/// expanded from the environment, and `$VAR` works in service paths (D28).
+#[test]
+fn relative_paths_start_from_base_dir() {
+    let mut isa = isanager();
+    let base = isa.root.path().join("services");
+    std::fs::create_dir_all(base.join("abc")).unwrap();
+    std::fs::create_dir_all(base.join("sub").join("def")).unwrap();
+    isa.write_ini("[services]\nbase_dir = ${SERVICES}\n")
+        .write_config(
+            "services:\n  - code: abc\n    path: abc\n  - code: def\n    path: $SUB/def\n",
+        );
+    isa.env("SERVICES", &base).env("SUB", "sub");
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["up", "abc", "def"]);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    assert_eq!(stdout, "2 ok\n");
+    let base = base.canonicalize().unwrap();
+    assert_eq!(
+        docker_calls(&log),
+        vec![
+            format!("{}: compose up -d", base.join("abc").display()),
+            format!("{}: compose up -d", base.join("sub").join("def").display()),
+        ]
+    );
+}
+
+/// D15: an absolute path ignores `base_dir`.
+#[test]
+fn absolute_paths_ignore_base_dir() {
+    let mut isa = isanager();
+    let service = isa.service_config();
+    isa.write_ini("[services]\nbase_dir = /nonexistent\n")
+        .write_config(&service);
+    let log = log_docker_calls(&mut isa);
+    let (code, _, stderr) = run(&mut isa, &["up", "abc"]);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    let dir = isa.service_dir().canonicalize().unwrap();
+    assert_eq!(
+        docker_calls(&log),
+        vec![format!("{}: compose up -d", dir.display())]
+    );
+}
+
+/// D15: `base_dir` must be absolute once expanded, and its variables must be
+/// set. Both stop the run with exit 2.
+#[test]
+fn invalid_base_dir_exits_2() {
+    for (value, message) in [
+        ("services", "invalid base_dir 'services' in "),
+        (
+            "$NOPE/x",
+            "environment variable 'NOPE' is required, used in '$NOPE/x' in ",
+        ),
+    ] {
+        let mut isa = isanager();
+        isa.write_ini(&format!("[services]\nbase_dir = {value}\n"))
+            .write_config(MINIMAL_CONFIG);
+        let (code, stdout, stderr) = run(&mut isa, &["up", "abc"]);
+        assert_eq!(code, Some(2), "{value}: {stderr}");
+        assert_eq!(stdout, "", "{value}");
+        assert!(stderr.starts_with(message), "{value}: {stderr}");
+    }
+}
+
+/// D28: a folder that is not found shows, at debug, where its path resolved
+/// to and from what.
+#[test]
+fn missing_folder_shows_resolved_path_at_debug() {
+    let mut isa = isanager();
+    let base = isa.root.path().join("services");
+    std::fs::create_dir_all(&base).unwrap();
+    isa.write_ini(&format!(
+        "[logging]\nlevel = debug\n[services]\nbase_dir = {}\n",
+        base.display()
+    ))
+    .write_config("services:\n  - code: abc\n    path: nope\n");
+    let (code, stdout, stderr) = run(&mut isa, &["up", "abc"]);
+    assert_eq!(code, Some(1), "stderr: {stderr}");
+    assert_eq!(stdout, "0 ok, 1 failed: abc\n");
+    let missing = base.join("nope");
+    assert!(
+        stderr.contains(&format!("path not found: {}\n", missing.display())),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!(
+            "path not found: 'nope' resolved to {} (relative to base_dir {})\n",
+            missing.display(),
+            base.display()
+        )),
+        "{stderr}"
+    );
+}

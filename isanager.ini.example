@@ -1,7 +1,13 @@
 ; Copy to the config directory as isanager.ini, for example
 ; ~/.config/isanager/isanager.ini (see README.md, Configuration).
-; The file is optional: without it the log level is error.
+; The file is optional: without it the log level is error and relative
+; service paths start from the current directory.
 
 [logging]
 ; One of error, warning, info, debug. Logs go to stderr.
 level = error
+
+; [services]
+; Where relative service paths in config.yaml start. ${VAR} and $VAR are
+; expanded from the environment, and the result must be absolute.
+; base_dir = ${SERVICES_DIR}

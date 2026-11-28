@@ -1,5 +1,6 @@
 //! Config directory (`docs/decisions.md` D1) and the `isanager.ini` settings file
-//! (D20), which replaces Python's `.env` and `LOG_LEVEL`.
+//! (D20), which replaces Python's `.env` and `LOG_LEVEL`, and holds the base
+//! directory of relative service paths (D15).
 //!
 //! Everything here is pure or takes an injected env lookup, so it is tested
 //! without touching the process environment.
@@ -11,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use log::LevelFilter;
 use thiserror::Error;
+
+use crate::expand::{ExpandError, expand};
 
 /// Name of the settings file inside the config dir.
 pub const SETTINGS_FILE: &str = "isanager.ini";
@@ -27,6 +30,10 @@ pub enum SettingsError {
         path.display()
     )]
     InvalidLogLevel { path: PathBuf, value: String },
+    #[error("invalid base_dir '{value}' in {}: must be an absolute path", path.display())]
+    InvalidBaseDir { path: PathBuf, value: String },
+    #[error("{source} in {}", path.display())]
+    BaseDirVar { path: PathBuf, source: ExpandError },
 }
 
 /// Resolves the config dir: `$ISANAGER_CONFIG_DIR` if non empty, else
@@ -71,6 +78,8 @@ impl fmt::Display for IgnoredLine {
 pub struct IniValues {
     /// `level` in `[logging]`, last occurrence wins.
     pub log_level: Option<String>,
+    /// `[services] base_dir`, as written.
+    pub base_dir: Option<String>,
     pub ignored: Vec<IgnoredLine>,
 }
 
@@ -95,8 +104,12 @@ pub fn parse_ini(content: &str) -> IniValues {
         }
         match (section.as_deref(), line.split_once('=')) {
             (Some(section), Some((key, value))) if !key.trim().is_empty() => {
-                if section == "logging" && key.trim().eq_ignore_ascii_case("level") {
-                    values.log_level = Some(value.trim().to_owned());
+                let key = key.trim();
+                let value = Some(value.trim().to_owned());
+                if section == "logging" && key.eq_ignore_ascii_case("level") {
+                    values.log_level = value;
+                } else if section == "services" && key.eq_ignore_ascii_case("base_dir") {
+                    values.base_dir = value;
                 }
             }
             _ => values.ignored.push(IgnoredLine { line: index + 1 }),
@@ -124,17 +137,27 @@ pub struct Settings {
     pub log_level: LevelFilter,
     /// Path of the settings file when it exists.
     pub loaded_from: Option<PathBuf>,
+    /// Where relative service paths start (`[services] base_dir`, D15).
+    /// `None`: they start from the current directory.
+    pub base_dir: Option<PathBuf>,
     pub ignored: Vec<IgnoredLine>,
 }
 
 /// Loads `isanager.ini` from `config_dir`. A missing file means defaults
-/// (level `error`).
+/// (level `error`, no base dir). `base_dir` is expanded like a service path
+/// with `lookup`, and an empty value means no base dir.
 ///
 /// # Errors
 ///
 /// [`SettingsError::Unreadable`] when the file exists but cannot be read as
-/// UTF-8 text, [`SettingsError::InvalidLogLevel`] for an unknown level.
-pub fn load(config_dir: &Path) -> Result<Settings, SettingsError> {
+/// UTF-8 text, [`SettingsError::InvalidLogLevel`] for an unknown level,
+/// [`SettingsError::BaseDirVar`] for a variable that is not set and
+/// [`SettingsError::InvalidBaseDir`] when the expanded `base_dir` is not
+/// absolute.
+pub fn load<F>(config_dir: &Path, lookup: F) -> Result<Settings, SettingsError>
+where
+    F: Fn(&str) -> Option<OsString>,
+{
     let path = config_dir.join(SETTINGS_FILE);
     let content = match std::fs::read_to_string(&path) {
         Ok(content) => Some(content),
@@ -149,10 +172,24 @@ pub fn load(config_dir: &Path) -> Result<Settings, SettingsError> {
             value,
         })?,
     };
+    let base_dir = match values.base_dir.filter(|value| !value.is_empty()) {
+        None => None,
+        Some(value) => {
+            let dir = expand(&value, lookup).map_err(|source| SettingsError::BaseDirVar {
+                path: path.clone(),
+                source,
+            })?;
+            if !dir.is_absolute() {
+                return Err(SettingsError::InvalidBaseDir { path, value });
+            }
+            Some(dir)
+        }
+    };
     Ok(Settings {
         config_dir: config_dir.to_owned(),
         log_level,
         loaded_from: content.map(|_| path),
+        base_dir,
         ignored: values.ignored,
     })
 }
@@ -270,6 +307,82 @@ mod tests {
     }
 
     #[test]
+    fn ini_base_dir() {
+        let cases: &[(&str, Option<&str>)] = &[
+            ("[services]\nbase_dir = /srv\n", Some("/srv")),
+            ("  [ Services ]\n  BASE_DIR=/a b  \n", Some("/a b")),
+            ("[services]\nbase_dir =\n", Some("")),
+            ("[services]\nbase_dir = /a\nbase_dir = /b\n", Some("/b")),
+            ("[logging]\nbase_dir = /srv\n", None),
+            ("[services]\nlevel = debug\n", None),
+        ];
+        for (content, expected) in cases {
+            let values = parse_ini(content);
+            assert_eq!(
+                values.base_dir.as_deref(),
+                *expected,
+                "content: {content:?}"
+            );
+            assert_eq!(values.log_level, None, "content: {content:?}");
+        }
+    }
+
+    fn no_env(_: &str) -> Option<OsString> {
+        None
+    }
+
+    /// `base_dir` value, env, and the expected dir or error message (where
+    /// `{ini}` stands for the settings file path).
+    type BaseDirCase<'a> = (
+        &'a str,
+        &'a [(&'a str, &'a str)],
+        Result<Option<&'a str>, &'a str>,
+    );
+
+    #[test]
+    fn load_base_dir() {
+        let cases: &[BaseDirCase] = &[
+            ("/srv/services", &[], Ok(Some("/srv/services"))),
+            ("${BASE}/svc", &[("BASE", "/data")], Ok(Some("/data/svc"))),
+            ("$BASE", &[("BASE", "/data")], Ok(Some("/data"))),
+            ("", &[], Ok(None)),
+            (
+                "services",
+                &[],
+                Err("invalid base_dir 'services' in {ini}: must be an absolute path"),
+            ),
+            (
+                "$BASE/svc",
+                &[("BASE", "rel")],
+                Err("invalid base_dir '$BASE/svc' in {ini}: must be an absolute path"),
+            ),
+            (
+                "$MISSING/svc",
+                &[],
+                Err("environment variable 'MISSING' is required, used in '$MISSING/svc' in {ini}"),
+            ),
+        ];
+        for (index, (value, env, expected)) in cases.iter().enumerate() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(SETTINGS_FILE);
+            std::fs::write(&path, format!("[services]\nbase_dir = {value}\n")).unwrap();
+            let got = load(dir.path(), lookup(env))
+                .map(|settings| settings.base_dir)
+                .map_err(|err| err.to_string());
+            let expected = expected
+                .map(|dir| dir.map(PathBuf::from))
+                .map_err(|message| message.replace("{ini}", &path.display().to_string()));
+            assert_eq!(got, expected, "row {}: {value:?}", index + 1);
+        }
+    }
+
+    #[test]
+    fn load_without_base_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load(dir.path(), no_env).unwrap().base_dir, None);
+    }
+
+    #[test]
     fn log_level_names() {
         let cases = [
             ("error", Some(LevelFilter::Error)),
@@ -296,7 +409,7 @@ mod tests {
     #[test]
     fn load_missing_file_uses_defaults() {
         let dir = tempfile::tempdir().unwrap();
-        let settings = load(dir.path()).unwrap();
+        let settings = load(dir.path(), no_env).unwrap();
         assert_eq!(settings.config_dir, dir.path());
         assert_eq!(settings.log_level, LevelFilter::Error);
         assert_eq!(settings.loaded_from, None);
@@ -308,7 +421,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE);
         std::fs::write(&path, "junk\n[logging]\nlevel = info\n").unwrap();
-        let settings = load(dir.path()).unwrap();
+        let settings = load(dir.path(), no_env).unwrap();
         assert_eq!(settings.log_level, LevelFilter::Info);
         assert_eq!(settings.loaded_from, Some(path));
         assert_eq!(settings.ignored, vec![IgnoredLine { line: 1 }]);
@@ -318,7 +431,10 @@ mod tests {
     fn load_file_without_level_uses_default() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(SETTINGS_FILE), "[logging]\n").unwrap();
-        assert_eq!(load(dir.path()).unwrap().log_level, LevelFilter::Error);
+        assert_eq!(
+            load(dir.path(), no_env).unwrap().log_level,
+            LevelFilter::Error
+        );
     }
 
     #[test]
@@ -327,7 +443,7 @@ mod tests {
         let path = dir.path().join(SETTINGS_FILE);
 
         std::fs::write(&path, "[logging]\nlevel = Info\n").unwrap();
-        let err = load(dir.path()).unwrap_err();
+        let err = load(dir.path(), no_env).unwrap_err();
         assert_eq!(
             err.to_string(),
             format!(
@@ -337,12 +453,12 @@ mod tests {
         );
 
         std::fs::write(&path, b"[logging]\nlevel = \xff\n").unwrap();
-        let err = load(dir.path()).unwrap_err();
+        let err = load(dir.path(), no_env).unwrap_err();
         assert!(matches!(err, SettingsError::Unreadable { .. }), "{err}");
 
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        let err = load(dir.path()).unwrap_err();
+        let err = load(dir.path(), no_env).unwrap_err();
         assert!(
             err.to_string()
                 .starts_with(&format!("cannot read {}: ", path.display())),

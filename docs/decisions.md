@@ -128,10 +128,12 @@ Exit codes used below are defined in D11.
 ## D15. Relative service paths
 
 - **Python:** `path` is used as the `cwd` of the docker child as is. Because Python reads `config.yaml` from the current directory and the README wrapper `pushd`es into the repo, a relative `path` resolves against the directory holding the config.
-- **Choice:** defer (known limitation).
-- **Rust:** with D1 the config lives in the config dir, but a relative `path` still resolves against the directory isanager is run from. The same `config.yaml` can therefore point at different folders depending on where the command is run.
-- **Mitigation now:** README and `config.yaml.example` use and recommend absolute paths (Part 12).
-- **Recommended fix later:** resolve relative paths against the config dir, or reject relative paths at load time (exit 2).
+- **Choice:** fix (first deferred, fixed on 2026-11-29 after the migration, confirmed by the owner).
+- **Rust:** with D1 the config lives in the config dir, so there is no folder a relative path naturally belongs to. A new optional setting gives it one:
+  - `isanager.ini`, section `[services]`, key `base_dir`. Its value is expanded like a service path (`${VAR}` and `$VAR`, D28) and must then be absolute. An empty value means not set. A relative value prints `invalid base_dir '<value>' in <path to isanager.ini>: must be an absolute path` and a variable that is not set prints `<the D22 missing variable text> in <path to isanager.ini>`. Both exit 2. The folder itself is not checked at startup: a missing one shows as `path not found` per service.
+  - A service `path` is expanded first (`${VAR}`, `$VAR`). An absolute result is used as it is. A relative result is joined to `base_dir` when it is set, and otherwise starts from the directory isanager is run from, as before.
+  - The same rules apply to `up`, `down`, `update`, `recreate`, `logs` and `status`.
+- **Why:** the owner keeps every service in one folder. `base_dir` lets `config.yaml` use short relative paths that mean the same thing wherever isanager is run, while absolute paths and the previous behaviour keep working.
 - **Parts:** 3, 6, 7, 10a, 12.
 
 ## D16. Abbreviated long options
@@ -262,3 +264,14 @@ Exit codes used below are defined in D11.
   - Any other write error logs `cannot write the status table: <OS error>` at error, and the run exits 1 (D11). `status completed` is still logged at info.
 - **Why:** a table that could not be written is the whole output of `status` lost, so it must not look like a success, while a reader that stops early is normal use.
 - **Parts:** 10d, 11.
+
+## D28. `$VAR` in paths and the resolved path of a missing folder
+
+- **Python:** only `${VAR}` is expanded in a service path (`replace_env_vars`). `$VAR` stays literal. A missing folder is reported with the path as expanded and nothing else.
+- **Choice:** fix (confirmed by the owner on 2026-11-29, with D15).
+- **Rust:**
+  - `$NAME` is expanded too, where `NAME` starts with an ASCII letter or `_` and goes on with ASCII letters, digits and `_`, as in the shell. `${NAME}` keeps its rules (any mix of letters, digits and `_`). A `$` that starts neither form stays literal (`$1`, `$-`, a trailing `$`). Values are never expanded again. A folder name that really contains `$name` now expands, which only matters for unusual names.
+  - The same expansion applies to `[services] base_dir` (D15).
+  - When the resolved folder does not exist or is not a directory, the error line keeps its text (`path not found: <path>`, D22) and a debug line adds `path not found: '<path as written>' resolved to <absolute path>`, followed by ` (relative to base_dir <dir>)` or ` (relative to the current directory <dir>)` for a relative path. In `status` it is prefixed with `[<name>]`, like the other per service debug lines.
+- **Why:** `$VAR` is how most people write variables, and a wrong path is much easier to spot when the log shows exactly where isanager looked and why.
+- **Parts:** 6, 7, 10a.

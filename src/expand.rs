@@ -19,7 +19,10 @@ pub enum ExpandError {
 }
 
 /// Replaces every `${NAME}` in `path`, where `NAME` is one or more ASCII
-/// letters, digits or underscores, with the value `lookup` returns for it.
+/// letters, digits or underscores, and every `$NAME`, where `NAME` starts with
+/// an ASCII letter or underscore (`docs/decisions.md` D28), with the value
+/// `lookup` returns for it. A `$` that starts neither form stays literal, and
+/// values are never expanded again.
 ///
 /// # Errors
 ///
@@ -31,13 +34,18 @@ where
 {
     let mut expanded = OsString::with_capacity(path.len());
     let mut rest = path;
-    while let Some((before, after)) = rest.split_once("${") {
+    while let Some((before, after)) = rest.split_once('$') {
         expanded.push(before);
-        let Some((name, tail)) = variable(after) else {
-            // Not a variable: keep `${` literally and scan on after it.
-            // No match can start inside `${`, as one starts with `$`.
-            expanded.push("${");
-            rest = after;
+        let found = match after.strip_prefix('{') {
+            Some(braced) => variable(braced),
+            None => bare_variable(after),
+        };
+        let Some((name, tail)) = found else {
+            // Not a variable: keep `$` (and `{`) literally and scan on after
+            // it. No match can start inside `${`, as one starts with `$`.
+            let skipped = if after.starts_with('{') { "${" } else { "$" };
+            expanded.push(skipped);
+            rest = after.strip_prefix('{').unwrap_or(after);
             continue;
         };
         let value = lookup(name).ok_or_else(|| ExpandError::MissingVar {
@@ -60,6 +68,18 @@ fn variable(after: &str) -> Option<(&str, &str)> {
     let (name, tail) = after.split_at_checked(len)?;
     let tail = tail.strip_prefix('}')?;
     (!name.is_empty()).then_some((name, tail))
+}
+
+/// Splits `NAMEtail` (the text after a bare `$`) into `NAME` and `tail`, or
+/// returns `None` when it does not start with an ASCII letter or `_`.
+fn bare_variable(after: &str) -> Option<(&str, &str)> {
+    if !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        return None;
+    }
+    let len = after
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(after.len());
+    after.split_at_checked(len)
 }
 
 #[cfg(test)]
@@ -159,8 +179,21 @@ mod tests {
             (ab, "", ""),
             // An empty value is valid.
             (ab, "/srv${E}/app", "/srv/app"),
-            // Anything that does not match `${[a-zA-Z0-9_]+}` stays literal.
-            (ab, "$A/app", "$A/app"),
+            // `$NAME`: a letter or `_`, then letters, digits or `_` (D28).
+            (ab, "$A/app", "/a/app"),
+            (ab, "$A$B", "/ab"),
+            (ab, "$a_1/y", "x/y"),
+            (ab, "${A}/$B", "/a/b"),
+            (ab, "$A.b", "/a.b"),
+            (ab, "/srv$E/app", "/srv/app"),
+            // A bare `$` not followed by such a name stays literal.
+            (ab, "$1/app", "$1/app"),
+            (ab, "$-/app", "$-/app"),
+            (ab, "a$", "a$"),
+            (ab, "$/app", "$/app"),
+            (ab, "$É", "$É"),
+            (ab, "$$", "$$"),
+            // Anything else that does not match `${[a-zA-Z0-9_]+}` stays literal.
             (ab, "${A:-x}/app", "${A:-x}/app"),
             (ab, "${}/app", "${}/app"),
             (ab, "${A", "${A"),
@@ -181,6 +214,7 @@ mod tests {
             (&[("A", "${B}"), ("B", "b")], "/${A}", "/${B}"),
             (&[("A", "$")], "${A}{B}", "${B}"),
             (&[("A", "${MISSING}")], "${A}", "${MISSING}"),
+            (&[("A", "$B"), ("B", "b")], "$A", "$B"),
         ]);
     }
 
@@ -191,7 +225,9 @@ mod tests {
             (&[], "${A}/${B}", "A"),
             (&[("A", "/a")], "${A}/${B}", "B"),
             (&[("a", "/a")], "${A}", "A"),
-            (&[], "$X/${B}/${C}", "B"),
+            (&[], "$X/${B}/${C}", "X"),
+            (&[], "$A", "A"),
+            (&[("A", "/a")], "$A/$Bc", "Bc"),
         ]);
     }
 
