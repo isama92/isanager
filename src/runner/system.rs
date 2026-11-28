@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use super::{Captured, Runner};
 
 /// Spawns real processes. The child inherits the environment of isanager
-/// (`DECISIONS.md` D20).
+/// (`docs/decisions.md` D20).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemRunner;
 
@@ -89,7 +89,7 @@ fn split_argv<'a>(argv: &'a [&'a str]) -> io::Result<(&'a str, &'a [&'a str])> {
 /// included. Without a handler isanager would die at once and the shell
 /// prompt would come back while docker is still writing. The handler only
 /// sets this flag, so isanager waits for docker to stop and then counts the
-/// run as a success (`DECISIONS.md` D24). A handler, unlike ignoring the
+/// run as a success (`docs/decisions.md` D24). A handler, unlike ignoring the
 /// signal, is reset to the default in the child on `exec`, so docker still
 /// stops on Ctrl+C.
 ///
@@ -120,7 +120,7 @@ const SIGINT_EXIT: i32 = 130;
 /// its terminator arrives. `\n`, `\r\n` and a lone `\r` all end a line, like
 /// Python's universal newlines in text mode (a `\r\n` also yields an empty
 /// line, which callers drop anyway). Bytes that are not UTF-8 are replaced
-/// with U+FFFD (`DECISIONS.md` D22).
+/// with U+FFFD (`docs/decisions.md` D22).
 ///
 /// # Errors
 ///
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(lines, ["bad"]);
     }
 
-    /// The child gets an empty stdin, never isanager's (`DECISIONS.md` D23),
+    /// The child gets an empty stdin, never isanager's (`docs/decisions.md` D23),
     /// so a prompt fails fast instead of waiting for an answer nobody can
     /// see. Tests may already run with stdin on `/dev/null`, so this test
     /// re-runs itself in a process whose stdin offers the answer `y`.
@@ -340,7 +340,7 @@ mod tests {
     /// Ctrl+C sends SIGINT to the whole foreground process group. Here the
     /// child sends it to isanager and keeps running for a while, then exits
     /// 130 like an interrupted docker. isanager must survive, wait for the
-    /// child, and count it as a success (`DECISIONS.md` D24).
+    /// child, and count it as a success (`docs/decisions.md` D24).
     #[test]
     fn attached_ctrl_c_is_success() {
         if std::env::var_os(INNER).is_some() {
@@ -361,7 +361,7 @@ mod tests {
     }
 
     /// A second Ctrl+C while the child still runs exits isanager at once
-    /// with 130 (`DECISIONS.md` D24). The child drops its output first, so
+    /// with 130 (`docs/decisions.md` D24). The child drops its output first, so
     /// the pipe of the inner run closes when isanager exits, not when the
     /// orphaned child does.
     #[test]
@@ -440,7 +440,7 @@ mod tests {
         assert_eq!(out.stdout, format!("{}\n", real.display()));
     }
 
-    /// The child gets an empty stdin (`DECISIONS.md` D25). Like
+    /// The child gets an empty stdin (`docs/decisions.md` D25). Like
     /// `stdin_is_empty`, it re-runs itself with stdin offering an answer.
     #[test]
     fn captured_stdin_is_empty() {

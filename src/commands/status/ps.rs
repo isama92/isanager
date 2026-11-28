@@ -1,9 +1,9 @@
-//! Parsing `docker compose ps --format json` (`RUST_MIGRATION.md` Part 10b).
+//! Parsing `docker compose ps --format json` (Part 10b).
 //!
 //! Mirrors `parse_ps_output` in the Python `status.py`. Compose 2.21 and
 //! later print one JSON object per line, older versions a single JSON
 //! array: both are accepted. Anything else is unreadable output
-//! (`DECISIONS.md` D26).
+//! (`docs/decisions.md` D26).
 
 use serde_json::{Map, Value};
 use thiserror::Error;
@@ -11,7 +11,7 @@ use thiserror::Error;
 use crate::runner::is_python_space;
 
 /// The fields of one container that `status` uses. A field that is
-/// missing, `null` or not a string is empty (`DECISIONS.md` D26).
+/// missing, `null` or not a string is empty (`docs/decisions.md` D26).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Container {
     /// `State`, e.g. `running`, `exited` or `restarting`.
@@ -23,7 +23,7 @@ pub struct Container {
 }
 
 /// Why the ps output is unreadable. Only logged at debug: the row always
-/// says `unreadable docker output` (`DECISIONS.md` D26).
+/// says `unreadable docker output` (`docs/decisions.md` D26).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PsError {
     /// Not valid JSON. Holds the parser's message, located in the whole
@@ -58,7 +58,7 @@ pub fn parse(stdout: &str) -> Result<Vec<Container>, PsError> {
     } else {
         // Only \n and \r end a line: Go escapes both inside strings, but
         // writes U+0085, U+2028 and U+2029 raw, where Python's `splitlines`
-        // would cut (`DECISIONS.md` D26).
+        // would cut (`docs/decisions.md` D26).
         let lines = stdout
             .split(['\n', '\r'])
             .filter(|line| !line.trim_matches(is_python_space).is_empty());
@@ -186,7 +186,7 @@ mod tests {
     }
 
     /// Stripping and blank lines follow Python's `strip` and `json.loads`.
-    /// Lines end only at `\n` and `\r` (`DECISIONS.md` D26).
+    /// Lines end only at `\n` and `\r` (`docs/decisions.md` D26).
     #[test]
     fn whitespace_and_lines() {
         let one = |state: &str| vec![container(state, "", "")];
@@ -197,7 +197,7 @@ mod tests {
             ("\x1c\u{a0} []\x1f\n", Vec::new()),
             (" \t[{\"State\":\"a\"}] \n", one("a")),
             ("\u{3000}{\"State\":\"a\"}\u{2003}", one("a")),
-            // Only \n, \r\n and \r end a JSON line (`DECISIONS.md` D26).
+            // Only \n, \r\n and \r end a JSON line (`docs/decisions.md` D26).
             ("{\"State\":\"a\"}\n{\"State\":\"b\"}\n", two.clone()),
             ("{\"State\":\"a\"}\r\n{\"State\":\"b\"}\r\n", two.clone()),
             ("{\"State\":\"a\"}\r{\"State\":\"b\"}", two.clone()),
@@ -226,7 +226,7 @@ mod tests {
     }
 
     /// Output that Python rejects, or that crashes it later, is unreadable
-    /// (`DECISIONS.md` D26).
+    /// (`docs/decisions.md` D26).
     #[test]
     fn unreadable() {
         let json = |stdout: &str| (stdout.to_owned(), None);

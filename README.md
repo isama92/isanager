@@ -4,7 +4,7 @@ Manage your docker compose services.
 
 Start, stop, update and inspect the docker compose services declared in one config file. One by one, by group, or all together.
 
-This is the Rust rewrite of the original Python isanager. Where it behaves differently, [DECISIONS.md](DECISIONS.md) explains what changed and why.
+This is the Rust rewrite of the original Python isanager. Where it behaves differently, [docs/decisions.md](docs/decisions.md) explains what changed and why.
 
 ## Compatibility
 
@@ -73,9 +73,9 @@ services:
 ```
 
 - `code` and `group` are matched case insensitively, so `isanager up Gitea` finds `gitea`. Output keeps the text as written.
-- **Use absolute paths.** A relative `path` is resolved against the directory you run isanager from, not against the config directory, so it can point at a different folder each time ([DECISIONS.md](DECISIONS.md) D15).
+- **Use absolute paths.** A relative `path` is resolved against the directory you run isanager from, not against the config directory, so it can point at a different folder each time ([docs/decisions.md](docs/decisions.md) D15).
 - A path can contain `${VAR}`, replaced with the value of the environment variable `VAR`. Variable names use ASCII letters, digits and underscores. A variable that is not set fails that service with `environment variable 'VAR' is required, used in '<path>'` (in `status`, an error row `missing env var VAR`), and the other services still run.
-- The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([DECISIONS.md](DECISIONS.md) D21).
+- The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([docs/decisions.md](docs/decisions.md) D21).
 
 ### `isanager.ini`
 
@@ -153,11 +153,11 @@ gitea      -      down             0/1
 2. Replace `.env` with `isanager.ini`: `LOG_LEVEL=debug` becomes `level = debug` under `[logging]`. isanager no longer reads `.env` or the `LOG_LEVEL` environment variable. Variables used in `${VAR}` paths must now be set in the real environment.
 3. Remove the `isanager()` function from your `.zshrc` or `.bashrc`, open a new shell, and check with `type isanager` that it points to the installed binary.
 
-Every other difference is listed in [DECISIONS.md](DECISIONS.md).
+Every other difference is listed in [docs/decisions.md](docs/decisions.md).
 
 ## Known limitations
 
-- Relative service paths resolve against the current directory, not the config directory ([DECISIONS.md](DECISIONS.md) D15). Use absolute paths.
+- Relative service paths resolve against the current directory, not the config directory ([docs/decisions.md](docs/decisions.md) D15). Use absolute paths.
 
 ## Development
 

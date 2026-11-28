@@ -3,7 +3,7 @@
 //! Mirrors `Config.verify` in the Python reference: the rules run in Python's
 //! order and the first one that fails is returned. Validation is pure: it
 //! only reads the CLI and the config, because `name` already defaults to
-//! `code` at load time (`DECISIONS.md` D6). A failure exits 2 (D11).
+//! `code` at load time (`docs/decisions.md` D6). A failure exits 2 (D11).
 //!
 //! Python's rule 1 (`Command is required`) has no counterpart here: the
 //! command is a required positional, so a missing one is already a parse
@@ -322,7 +322,7 @@ mod tests {
         ]);
     }
 
-    /// DECISIONS.md D5: scalars are strings and codes and groups match
+    /// docs/decisions.md D5: scalars are strings and codes and groups match
     /// targets case insensitively. Targets are lowercased by the CLI.
     #[test]
     fn matching_follows_d5() {

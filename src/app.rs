@@ -1,8 +1,8 @@
 //! The entry point: parsing, settings, config, validation, dispatch and exit
-//! codes (`RUST_MIGRATION.md` Part 11).
+//! codes (Part 11).
 //!
 //! Mirrors `main()` in the Python `main.py`, with the order and exit codes
-//! of `DECISIONS.md` D2, D3 and D11. Python's `unknown command` branch has
+//! of `docs/decisions.md` D2, D3 and D11. Python's `unknown command` branch has
 //! no equivalent: [`Command`] is a closed enum and [`dispatch`] matches it
 //! exhaustively.
 

@@ -1,8 +1,8 @@
-//! Rendering the status table (`RUST_MIGRATION.md` Part 10d).
+//! Rendering the status table (Part 10d).
 //!
 //! Mirrors `render_table` and `_paint` in the Python `status.py`. Widths are
 //! measured on the plain text before colouring, in terminal display width
-//! rather than code points (`DECISIONS.md` D12).
+//! rather than code points (`docs/decisions.md` D12).
 
 use unicode_width::UnicodeWidthStr;
 
@@ -116,7 +116,7 @@ fn line(values: &[String], widths: &[usize], color: bool) -> String {
         .to_owned()
 }
 
-/// Python's `ljust`, counting display width (`DECISIONS.md` D12).
+/// Python's `ljust`, counting display width (`docs/decisions.md` D12).
 fn pad(value: &str, width: usize) -> String {
     let fill = width.saturating_sub(value.width());
     format!("{value}{}", " ".repeat(fill))
@@ -234,7 +234,7 @@ mod tests {
     }
 
     /// Python `test_render_table_non_string_values`. YAML numbers are
-    /// already strings once loaded (`DECISIONS.md` D5).
+    /// already strings once loaded (`docs/decisions.md` D5).
     #[test]
     fn python_render_table_non_string_values() {
         let services = [service("2024", Some("1")), service("7", Some("0"))];
@@ -324,7 +324,7 @@ mod tests {
         assert!(render(&rows, false).ends_with("error   missing env var FOO"));
     }
 
-    /// `DECISIONS.md` D12: wide characters take two columns, combining
+    /// `docs/decisions.md` D12: wide characters take two columns, combining
     /// marks none.
     #[test]
     fn display_width() {

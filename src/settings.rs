@@ -1,4 +1,4 @@
-//! Config directory (`DECISIONS.md` D1) and the `isanager.ini` settings file
+//! Config directory (`docs/decisions.md` D1) and the `isanager.ini` settings file
 //! (D20), which replaces Python's `.env` and `LOG_LEVEL`.
 //!
 //! Everything here is pure or takes an injected env lookup, so it is tested

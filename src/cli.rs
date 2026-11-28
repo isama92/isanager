@@ -1,10 +1,10 @@
-//! Command line parsing (`RUST_MIGRATION.md` Part 1).
+//! Command line parsing (Part 1).
 //!
 //! Mirrors `Config.load_args` in the Python reference: a positional command,
 //! zero or more targets and the boolean flags `-g`, `-a` and `-f`, each with a
 //! negated long form (`--no-group`, ...) where the last one wins. Targets are
 //! lowercased after parsing. Help, version and parse errors follow
-//! `DECISIONS.md` D2, and abbreviated long options are rejected (D16).
+//! `docs/decisions.md` D2, and abbreviated long options are rejected (D16).
 
 use std::ffi::OsString;
 
@@ -46,7 +46,7 @@ impl Cli {
 ///
 /// Help (`-h`), version (`-V`) and parse errors are returned as a
 /// [`clap::Error`]; its `exit_code()` is 0 for help and version and 2 for
-/// errors (`DECISIONS.md` D2).
+/// errors (`docs/decisions.md` D2).
 ///
 /// # Errors
 ///
@@ -223,7 +223,7 @@ mod tests {
             (&["start", "abc"], Err(2)),
             (&["up", "--bogus"], Err(2)),
             (&["up", "-x"], Err(2)),
-            // Abbreviated long options are rejected (DECISIONS.md D16).
+            // Abbreviated long options are rejected (docs/decisions.md D16).
             (&["up", "--gr"], Err(2)),
             (&["up", "--a"], Err(2)),
             (&["up", "--no-g"], Err(2)),

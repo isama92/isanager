@@ -1,8 +1,8 @@
-//! `up`, `down`, `recreate` and `update` (`RUST_MIGRATION.md` Part 8).
+//! `up`, `down`, `recreate` and `update` (Part 8).
 //!
 //! Mirrors the functions of the same name in the Python `manager.py`: each
 //! resolved service runs in turn through [`crate::runner::execute`], and a
-//! failing service never stops the loop (`DECISIONS.md` D7). Unlike Python,
+//! failing service never stops the loop (`docs/decisions.md` D7). Unlike Python,
 //! `update` recreates only after a successful pull (D8), prunes images once
 //! per run instead of once per service (D9), and every run ends with a
 //! summary line on stdout (D10).

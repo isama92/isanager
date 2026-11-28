@@ -1,7 +1,7 @@
-//! `${VAR}` expansion in service paths (`RUST_MIGRATION.md` Part 6).
+//! `${VAR}` expansion in service paths (Part 6).
 //!
 //! Mirrors `replace_env_vars` in the Python reference. Only the real process
-//! environment is used, never a `.env` file (`DECISIONS.md` D20). The lookup
+//! environment is used, never a `.env` file (`docs/decisions.md` D20). The lookup
 //! is injected so tests never touch the process environment.
 
 use std::ffi::OsString;

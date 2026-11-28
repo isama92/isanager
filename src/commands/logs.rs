@@ -1,9 +1,9 @@
-//! `logs`, with `-f` to follow (`RUST_MIGRATION.md` Part 9).
+//! `logs`, with `-f` to follow (Part 9).
 //!
 //! Mirrors `logs` in the Python `manager.py`: `docker compose logs` runs in
 //! the single resolved service through [`crate::runner::attach`] (Part 7b),
 //! so docker writes straight to the terminal. Ctrl+C while attached is a
-//! success (`DECISIONS.md` D24). Unlike `up` and friends there is no summary
+//! success (`docs/decisions.md` D24). Unlike `up` and friends there is no summary
 //! line (D10 covers only those): docker's own output is the result.
 
 use log::Level;

@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 `isanager` is a Linux CLI that wraps `docker compose` to manage services declared in `config.yaml`: `up`, `down`, `update`, `recreate`, `logs` and `status`, on one service, several services, groups (`-g`) or all services (`-a`).
 
-isanager is a Rust rewrite of the original Python implementation, now archived at https://github.com/isama92/isanager-python. `DECISIONS.md` records every place where Rust deliberately differs from Python. `RUST_MIGRATION.md` holds the finished migration inventory and the remaining post migration steps (Part 13) until it is cleaned up.
+isanager is a Rust rewrite of the original Python implementation, now archived at https://github.com/isama92/isanager-python. `docs/decisions.md` records every place where Rust deliberately differs from Python. "Part N" in comments, tests and `docs/decisions.md` refers to the migration inventory `RUST_MIGRATION.md`, deleted after the migration: read it with `git show f580aee:RUST_MIGRATION.md`.
 
 The project, crate, binary and repository are all called `isanager`.
 
@@ -40,7 +40,7 @@ If you change one of these commands, change it in CI in the same commit.
 
 CI job names (`Format`, `Clippy`, `Test`, `Coverage (95% lines)`, `Dependencies (cargo-deny)`) are required status checks in the repository rulesets, matched by name. Never rename or remove a job without telling the owner first, so the rulesets can be updated in the same step; otherwise every PR stays blocked.
 
-Coverage is measured with `cargo-llvm-cov`, threshold 95% lines. Excluded: `tests/` only (test code, helpers and fixtures), which cargo-llvm-cov leaves out by default. Coverage from the `isanager` binary spawned by the end to end tests counts, so `main.rs` and process spawning are not excluded. `#[coverage(off)]` is unstable, so a new exclusion means a separate file plus an `--ignore-filename-regex` anchored to the workspace in `.cargo/config.toml`, and it needs a `DECISIONS.md` entry and the owner's approval first.
+Coverage is measured with `cargo-llvm-cov`, threshold 95% lines. Excluded: `tests/` only (test code, helpers and fixtures), which cargo-llvm-cov leaves out by default. Coverage from the `isanager` binary spawned by the end to end tests counts, so `main.rs` and process spawning are not excluded. `#[coverage(off)]` is unstable, so a new exclusion means a separate file plus an `--ignore-filename-regex` anchored to the workspace in `.cargo/config.toml`, and it needs a `docs/decisions.md` entry and the owner's approval first.
 
 ## Architecture
 
@@ -107,4 +107,4 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
    ```
    If the merge is refused (CI red, unresolved conversation, conflict), do not force it: fix the cause or report it in the summary. Never push to `main` directly.
 
-A change that makes behaviour differ from the Python version, or changes a documented behaviour, goes into `DECISIONS.md` in the same PR, after the owner confirms it.
+A change that makes behaviour differ from the Python version, or changes a documented behaviour, goes into `docs/decisions.md` in the same PR, after the owner confirms it.

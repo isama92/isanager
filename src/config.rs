@@ -1,6 +1,6 @@
 //! `config.yaml` loading and the typed service model (Part 3).
 //!
-//! The file lives in the config dir (`DECISIONS.md` D1). Loading fails
+//! The file lives in the config dir (`docs/decisions.md` D1). Loading fails
 //! cleanly instead of crashing (D4), scalars become strings and structural
 //! problems are load errors (D5), and `name` defaults to `code` here rather
 //! than during validation (D6). YAML is parsed as YAML 1.2 (D21).

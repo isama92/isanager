@@ -1,8 +1,8 @@
-//! Target resolution (`RUST_MIGRATION.md` Part 5).
+//! Target resolution (Part 5).
 //!
 //! Mirrors `Config.get_targets` in the Python reference: turns a validated
 //! command line into the services the command runs on, in order. Matching
-//! is case insensitive (`DECISIONS.md` D5) and a service is listed once,
+//! is case insensitive (`docs/decisions.md` D5) and a service is listed once,
 //! identified by its position in `config.yaml` rather than by its fields
 //! (D14).
 
