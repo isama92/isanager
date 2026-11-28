@@ -19,6 +19,8 @@ pub enum Command {
     Recreate,
     Logs,
     Status,
+    /// Replace isanager with the latest release (`docs/decisions.md` D31).
+    SelfUpdate,
 }
 
 /// Parsed and normalised command line.
@@ -240,6 +242,23 @@ mod tests {
             (&["-V"], Err(0)),
             (&["--version"], Err(0)),
         ]);
+    }
+
+    /// D31: `self-update` is a command like the others.
+    #[test]
+    fn self_update_command() {
+        assert_eq!(
+            parse(["isanager", "self-update"]).unwrap(),
+            Cli {
+                command: Command::SelfUpdate,
+                targets: Vec::new(),
+                group: false,
+                all: false,
+                follow: false,
+            }
+        );
+        let help = parse(["isanager", "--help"]).unwrap_err().to_string();
+        assert!(help.contains("self-update"), "{help}");
     }
 
     #[test]
