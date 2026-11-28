@@ -77,15 +77,25 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 - GitHub Actions are pinned to a commit SHA with a `# vX.Y.Z` comment (Dependabot keeps both up to date). Resolve SHAs with `gh api`, never guess them.
 - Docs and comments in UK English.
 
-## Workflow for every part
+## Workflow for every change
 
-1. Create a branch `part/NN-short-name` (e.g. `part/01-cli-parsing`) from an up to date `main`. One part per branch.
-2. Port the relevant Python tests first, see them fail, then implement.
-3. Run the full quality gate. Only when it passes, tick the part in the `RUST_MIGRATION.md` checklist on the same branch.
+1. Create a branch from an up to date `main`, one change per branch:
+   - migration parts: `part/NN-short-name` (e.g. `part/01-cli-parsing`)
+   - after the migration: `feat/short-name`, `fix/short-name`, `chore/short-name`, `docs/short-name`
+2. Write the tests first (for a migration part: port the relevant Python tests), see them fail, then implement.
+3. Run the full quality gate. Only when it passes is the change done; for a migration part, then tick it in the `RUST_MIGRATION.md` checklist on the same branch.
 4. Commit, push and open a PR assigned to the owner (`gh pr create --assignee @me`).
 5. Run `/code-review high <PR number> --comment`.
 6. Fix the findings you agree with, reply on the PR to the ones you do not agree with giving the reason, and resolve the threads you addressed. The rulesets require every conversation to be resolved before merging. Push again.
 7. Check that CI is green on the PR (`gh pr checks <PR number>`).
-8. Never merge. The owner reviews and merges.
+8. When CI is green and every conversation is resolved, merge the PR with the admin bypass and clean up:
+   ```bash
+   gh pr merge <PR number> --admin --squash --delete-branch
+   gh pr view <PR number> --json state --jq .state   # must print MERGED before going on
+   git switch main && git pull --ff-only
+   git branch -D <branch>                            # only if it still exists locally
+   git remote prune origin
+   ```
+   If the merge is refused (CI red, unresolved conversation, conflict), do not force it: fix the cause or report it in the summary. Never push to `main` directly.
 
-Decisions taken during a part that change behaviour compared with Python go into `DECISIONS.md` in the same PR, after the owner confirms them.
+Decisions taken during a migration part that change behaviour compared with Python go into `DECISIONS.md` in the same PR, after the owner confirms them.
