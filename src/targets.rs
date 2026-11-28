@@ -4,7 +4,8 @@
 //! command line into the services the command runs on, in order. Matching
 //! is case insensitive (`docs/decisions.md` D5) and a service is listed once,
 //! identified by its position in `config.yaml` rather than by its fields
-//! (D14).
+//! (D14). [`order_by_priority`] then puts the result in start or stop order
+//! for `up`, `update`, `recreate` and `down` (D30).
 
 use std::cmp::Reverse;
 
