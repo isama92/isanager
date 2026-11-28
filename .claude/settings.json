@@ -16,6 +16,7 @@
       "Bash(gh pr view:*)",
       "Bash(gh pr diff:*)",
       "Bash(gh pr checks:*)",
+      "Bash(gh pr comment:*)",
       "Bash(gh run view:*)",
       "Bash(gh run list:*)",
       "Read(../isanager/**)"

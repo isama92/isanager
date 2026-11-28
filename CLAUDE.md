@@ -38,6 +38,8 @@ cargo deny check
 
 If you change one of these commands, change it in CI in the same commit.
 
+CI job names (`Format`, `Clippy`, `Test`, `Coverage (95% lines)`, `Dependencies (cargo-deny)`) are required status checks in the repository rulesets, matched by name. Never rename or remove a job without telling the owner first, so the rulesets can be updated in the same step; otherwise every PR stays blocked.
+
 Coverage is measured with `cargo-llvm-cov`, threshold 95% lines. Excluded: `tests/` only (test code, helpers and fixtures), which cargo-llvm-cov leaves out by default. Coverage from the `isanager` binary spawned by the end to end tests counts, so `main.rs` and process spawning are not excluded. `#[coverage(off)]` is unstable, so a new exclusion means a separate file plus an `--ignore-filename-regex` anchored to the workspace in `.cargo/config.toml`, and it needs a `DECISIONS.md` entry and the owner's approval first.
 
 ## Architecture
@@ -80,9 +82,15 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 1. Create a branch `part/NN-short-name` (e.g. `part/01-cli-parsing`) from an up to date `main`. One part per branch.
 2. Port the relevant Python tests first, see them fail, then implement.
 3. Run the full quality gate. Only when it passes, tick the part in the `RUST_MIGRATION.md` checklist on the same branch.
-4. Commit, push and open a PR assigned to the owner (`gh pr create --assignee @me`). Then run `/code-review high <PR number> --comment`.
-5. Fix the findings you agree with. Reply on the PR to the ones you do not agree with, giving the reason. Push again.
-6. Check that CI is green on the PR (`gh pr checks <PR number>`).
-7. Never merge. The owner reviews and merges.
+4. Commit, push and open a PR assigned to the owner (`gh pr create --assignee @me`).
+5. Get two reviews:
+   - run `/code-review high <PR number> --comment`
+   - CodeRabbit reviews automatically when the PR is opened: do not request it. Wait for its review by checking the PR with `gh` about once a minute. Only if nothing has arrived after about 15 minutes, post a PR comment with exactly `@coderabbitai review` once, and if that brings nothing either, say so in the summary.
+6. Handle both reviews the same way: fix the findings you agree with, reply on the PR to the ones you do not agree with giving the reason, and resolve the threads you addressed. The rulesets require every conversation to be resolved before merging. Push again.
+7. CodeRabbit's free plan allows one review per hour, so there is one CodeRabbit round per PR. After pushing fixes, do not request or wait for another CodeRabbit review: it reviews the new commits by itself once its allowance is back. Say in the summary which CodeRabbit findings were fixed after its review, so the owner can check them or wait for its follow-up review before merging.
+8. Check that CI is green on the PR (`gh pr checks <PR number>`).
+9. Never merge, and never post `@coderabbitai approve` or `@coderabbitai resolve`. The owner reviews and merges.
+
+CodeRabbit's settings, including its review instructions per path, live in `.coderabbit.yaml`. Keep its path instructions in line with this file when conventions change.
 
 Decisions taken during a part that change behaviour compared with Python go into `DECISIONS.md` in the same PR, after the owner confirms them.

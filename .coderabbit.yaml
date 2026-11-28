@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit review settings. Claude's /code-review runs as well (see CLAUDE.md).
+
+language: en-GB
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  poem: false
+  in_progress_fortune: false
+
+  # Request changes on blocking findings, approve once they are resolved.
+  # Authors (and so the agent, which pushes as the owner) cannot shortcut this
+  # with `@coderabbitai approve` on their own PR.
+  auto_approvals:
+    enabled: true
+    allow_author_approval: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+
+  path_instructions:
+    - path: "src/**/*.rs"
+      instructions: |
+        This is a Rust rewrite of a Python CLI. Behaviour must match
+        RUST_MIGRATION.md, except where DECISIONS.md records a deliberate
+        difference: flag any behaviour change that DECISIONS.md does not
+        record. User facing messages must match the Python messages verbatim
+        unless DECISIONS.md says otherwise. No unwrap, expect or panic outside
+        tests, and no unsafe.
+    - path: "tests/**"
+      instructions: |
+        Tests must never run the real docker binary and must never spawn the
+        isanager binary directly: they go through the isolating helper in
+        tests/cli.rs (temporary ISANAGER_CONFIG_DIR, fake docker first on
+        PATH). Python test cases are ported as table driven tests, one row per
+        Python case.
+    - path: ".github/workflows/**"
+      instructions: |
+        Actions must be pinned to a full commit SHA with a `# vX.Y.Z` comment.
+        Job names are required status checks in the repository rulesets:
+        flag any job rename.
+
+  tools:
+    clippy:
+      enabled: true
+    actionlint:
+      enabled: true
+    shellcheck:
+      enabled: true
+    gitleaks:
+      enabled: true
+
+chat:
+  auto_reply: true
