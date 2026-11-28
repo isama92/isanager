@@ -383,7 +383,7 @@ Pure logic, no Docker needed:
 - [x] Part 3. `config.yaml` loading and service model (non string scalars, missing file handling)
 - [x] Part 4. Validation, 10 ordered rules, `name` defaulting
 - [x] Part 5. Target resolution (CLI order, dedup, status lists all)
-- [ ] Part 6. `${VAR}` expansion with named missing var error
+- [x] Part 6. `${VAR}` expansion with named missing var error
 
 Process and output:
 
