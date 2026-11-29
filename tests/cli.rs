@@ -25,6 +25,8 @@ const SCRUBBED_ENV: &[&str] = &[
     "FAKE_DOCKER_STDOUT",
     "FAKE_DOCKER_STDERR",
     "FAKE_DOCKER_EXIT",
+    "FAKE_CURL_DIR",
+    "FAKE_CURL_LOG",
 ];
 
 /// Name of the fake home dir inside the temp root, so a D1 fallback to
@@ -43,6 +45,11 @@ impl Isanager {
     /// `config.yaml` and `isanager.ini` here.
     fn config_dir(&self) -> PathBuf {
         self.root.path().join("config")
+    }
+
+    /// The copy of the binary run by [`isanager_copy`].
+    fn binary_copy(&self) -> PathBuf {
+        self.root.path().join("bin").join("isanager")
     }
 
     /// The fake `HOME` dir (empty at start).
@@ -105,8 +112,20 @@ const MINIMAL_CONFIG: &str = "services:\n  - code: abc\n    path: /srv/abc\n";
 /// - points `HOME` at an empty temp dir,
 /// - has the fake docker dir first on `PATH` (empty entries dropped, since
 ///   POSIX treats them as the current directory),
+/// - points `TMPDIR` at an empty temp dir,
 /// - does not inherit [`SCRUBBED_ENV`].
 fn isanager() -> Isanager {
+    isanager_with(false)
+}
+
+/// Like [`isanager`], but runs a copy of the binary at
+/// `<root>/bin/isanager` ([`Isanager::binary_copy`]), for `self-update`
+/// tests that replace the running binary.
+fn isanager_copy() -> Isanager {
+    isanager_with(true)
+}
+
+fn isanager_with(copy_binary: bool) -> Isanager {
     let root = TempDir::new().expect("failed to create temp dir");
     let config_dir = root.path().join("config");
     let work_dir = root.path().join("work");
@@ -114,6 +133,17 @@ fn isanager() -> Isanager {
     std::fs::create_dir(&work_dir).expect("failed to create work dir");
     let home_dir = root.path().join(HOME_DIR);
     std::fs::create_dir(&home_dir).expect("failed to create home dir");
+    let tmp_dir = root.path().join("tmp");
+    std::fs::create_dir(&tmp_dir).expect("failed to create tmp dir");
+    let program = if copy_binary {
+        let bin = root.path().join("bin");
+        std::fs::create_dir(&bin).expect("failed to create bin dir");
+        let copy = bin.join("isanager");
+        std::fs::copy(env!("CARGO_BIN_EXE_isanager"), &copy).expect("failed to copy binary");
+        copy
+    } else {
+        PathBuf::from(env!("CARGO_BIN_EXE_isanager"))
+    };
 
     let mut path = vec![fake_docker_dir()];
     path.extend(
@@ -122,10 +152,11 @@ fn isanager() -> Isanager {
     );
     let path: OsString = std::env::join_paths(path).expect("invalid PATH entry");
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_isanager"));
+    let mut cmd = Command::new(program);
     cmd.current_dir(&work_dir)
         .env("ISANAGER_CONFIG_DIR", &config_dir)
         .env("HOME", &home_dir)
+        .env("TMPDIR", &tmp_dir)
         .env("PATH", path);
     for var in SCRUBBED_ENV {
         cmd.env_remove(var);
@@ -223,9 +254,26 @@ fn run_status(isa: &mut Isanager) -> (Option<i32>, String, String) {
     run(isa, &["status"])
 }
 
+/// Runs `cmd` and returns its output. Retries a spawn that fails with
+/// ETXTBSY: a binary copied by [`isanager_copy`] can still be held open for
+/// writing by a child that another test thread forked during the copy
+/// (rust-lang/rust#114554).
+fn spawn_output(cmd: &mut Command) -> std::process::Output {
+    const ETXTBSY: i32 = 26;
+    for _ in 0..100 {
+        match cmd.output() {
+            Err(err) if err.raw_os_error() == Some(ETXTBSY) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            result => return result.expect("failed to spawn isanager"),
+        }
+    }
+    panic!("isanager stayed busy (ETXTBSY)");
+}
+
 /// Runs the binary with `args` and returns (exit code, stdout, stderr).
 fn run(isa: &mut Isanager, args: &[&str]) -> (Option<i32>, String, String) {
-    let out = isa.args(args).output().expect("failed to spawn isanager");
+    let out = spawn_output(isa.args(args));
     (
         out.status.code(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -1126,4 +1174,162 @@ fn non_integer_priority_exits_2() {
         stderr.contains("service 1 `priority` must be an integer"),
         "{stderr}"
     );
+}
+
+/// The dummy binary a fake release contains.
+const NEW_BINARY: &str = "#!/bin/sh\necho new isanager\n";
+
+/// Fills `<root>/release` with what the fake curl serves for a release
+/// `tag`: GitHub's `latest` answer, the tarball holding [`NEW_BINARY`] and
+/// its `.sha256` (made with the real `tar` and `sha256sum`). Returns the
+/// directory, to pass as `FAKE_CURL_DIR`.
+fn fake_release(isa: &Isanager, tag: &str) -> PathBuf {
+    let dir = isa.root.path().join("release");
+    let staging = isa.root.path().join("staging");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&staging).unwrap();
+    std::fs::write(dir.join("latest"), format!("{{\"tag_name\":\"{tag}\"}}")).unwrap();
+    std::fs::write(staging.join("isanager"), NEW_BINARY).unwrap();
+    let asset = format!("isanager-{tag}-x86_64-unknown-linux-gnu.tar.gz");
+    let tar = Command::new("tar")
+        .args(["-czf", &asset, "-C"])
+        .arg(&staging)
+        .arg("isanager")
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    assert!(tar.success());
+    let sum = Command::new("sha256sum")
+        .arg(&asset)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(sum.status.success());
+    std::fs::write(dir.join(format!("{asset}.sha256")), sum.stdout).unwrap();
+    dir
+}
+
+/// Runs `self-update` on a copy of the binary against `release`. Returns
+/// (exit code, stdout, stderr, curl calls).
+fn self_update(isa: &mut Isanager, release: &Path) -> (Option<i32>, String, String, Vec<String>) {
+    let log = isa.root.path().join("curl.log");
+    isa.env("FAKE_CURL_DIR", release).env("FAKE_CURL_LOG", &log);
+    let (code, stdout, stderr) = run(isa, &["self-update"]);
+    let calls = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    (code, stdout, stderr, calls)
+}
+
+/// D31: a newer release replaces the binary, without any config.
+#[test]
+fn self_update_installs_a_newer_release() {
+    if std::env::consts::ARCH != "x86_64" {
+        return;
+    }
+    let mut isa = isanager_copy();
+    let release = fake_release(&isa, "v99.0.0");
+    let (code, stdout, stderr, calls) = self_update(&mut isa, &release);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    assert_eq!(
+        stdout,
+        format!(
+            "isanager updated from {} to 99.0.0\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(isa.binary_copy()).unwrap(),
+        NEW_BINARY
+    );
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    // The temp dir is cleaned up.
+    let tmp = std::fs::read_dir(isa.root.path().join("tmp"))
+        .unwrap()
+        .count();
+    assert_eq!(tmp, 0);
+}
+
+/// D31: the same version downloads nothing.
+#[test]
+fn self_update_when_up_to_date() {
+    let mut isa = isanager_copy();
+    let release = fake_release(&isa, &format!("v{}", env!("CARGO_PKG_VERSION")));
+    let (code, stdout, stderr, calls) = self_update(&mut isa, &release);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    assert_eq!(
+        stdout,
+        format!("isanager {} is up to date\n", env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(calls.len(), 1, "{calls:?}");
+}
+
+/// D31: a checksum that does not match leaves the binary alone.
+#[test]
+fn self_update_checksum_mismatch() {
+    if std::env::consts::ARCH != "x86_64" {
+        return;
+    }
+    let mut isa = isanager_copy();
+    let release = fake_release(&isa, "v99.0.0");
+    let asset = "isanager-v99.0.0-x86_64-unknown-linux-gnu.tar.gz";
+    std::fs::write(
+        release.join(format!("{asset}.sha256")),
+        format!("{}  {asset}\n", "0".repeat(64)),
+    )
+    .unwrap();
+    let before = std::fs::read(isa.binary_copy()).unwrap();
+    let (code, stdout, stderr, _) = self_update(&mut isa, &release);
+    assert_eq!(code, Some(1), "stderr: {stderr}");
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.starts_with("self-update failed: checking the checksum: "),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read(isa.binary_copy()).unwrap(), before);
+}
+
+/// D31: a folder it cannot write to gives the sudo hint.
+#[test]
+fn self_update_without_permission_suggests_sudo() {
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::consts::ARCH != "x86_64" {
+        return;
+    }
+    let mut isa = isanager_copy();
+    let release = fake_release(&isa, "v99.0.0");
+    let bin = isa.root.path().join("bin");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let (code, _, stderr, _) = self_update(&mut isa, &release);
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(code, Some(1), "stderr: {stderr}");
+    assert!(
+        stderr.starts_with(&format!("cannot replace {}: ", isa.binary_copy().display())),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with(", run: sudo isanager self-update\n"),
+        "{stderr}"
+    );
+}
+
+/// D31: `self-update` takes no targets or flags.
+#[test]
+fn self_update_rejects_targets_and_flags() {
+    for args in [
+        &["self-update", "abc"][..],
+        &["self-update", "-a"],
+        &["self-update", "-f"],
+    ] {
+        let mut isa = isanager_copy();
+        let (code, stdout, stderr) = run(&mut isa, args);
+        assert_eq!(code, Some(2), "{args:?}");
+        assert_eq!(stdout, "");
+        assert_eq!(
+            stderr, "self-update takes no targets or flags\n",
+            "{args:?}"
+        );
+    }
 }

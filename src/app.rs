@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use crate::cli::{self, Cli, Command};
 use crate::commands::compose::{self, ComposeCommand};
-use crate::commands::{logs, status};
+use crate::commands::{logs, self_update, status};
 use crate::config::{self, Service};
 use crate::runner::Runner;
 use crate::runner::system::SystemRunner;
@@ -40,6 +40,15 @@ where
             return ExitCode::from(u8::try_from(err.exit_code()).unwrap_or(2));
         }
     };
+    // Before settings and config: works without a config dir and under sudo
+    // (D31).
+    if cli.command == Command::SelfUpdate {
+        if !cli.targets.is_empty() || cli.group || cli.all || cli.follow {
+            let _ = writeln!(io::stderr(), "self-update takes no targets or flags");
+            return ExitCode::from(2);
+        }
+        return exit_code(self_update(&SystemRunner, &mut io::stdout().lock()));
+    }
     let settings = match start(|name| std::env::var_os(name)) {
         Ok(settings) => settings,
         Err(err) => {
@@ -130,6 +139,8 @@ fn dispatch(
         Command::Update => ComposeCommand::Update,
         Command::Recreate => ComposeCommand::Recreate,
         Command::Logs => return logs::run(runner, services, base_dir, cli.follow),
+        // `run` handles it before reading the config; kept for completeness.
+        Command::SelfUpdate => return self_update(runner, out),
         Command::Status => return status::run(runner, services, base_dir, out, color),
     };
     compose::run(runner, compose, services, base_dir, out)
@@ -143,10 +154,25 @@ fn order_for_command(command: Command, services: &mut [&Service]) -> bool {
     let stop = match command {
         Command::Up | Command::Update | Command::Recreate => false,
         Command::Down => true,
-        Command::Logs | Command::Status => return false,
+        Command::Logs | Command::Status | Command::SelfUpdate => return false,
     };
     targets::order_by_priority(services, stop);
     true
+}
+
+/// Runs `self-update` (D31), prints its outcome to `out` or its error to
+/// stderr, and reports whether it succeeded. Write errors are ignored.
+fn self_update(runner: &dyn Runner, out: &mut dyn Write) -> bool {
+    match self_update::run(runner) {
+        Ok(outcome) => {
+            let _ = writeln!(out, "{outcome}");
+            true
+        }
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "{err}");
+            false
+        }
+    }
 }
 
 /// 0 when the command succeeded, 1 when it did not (D11).

@@ -25,6 +25,21 @@ install -Dm755 isanager ~/.local/bin/isanager
 
 Any folder on your `PATH` works instead of `~/.local/bin`.
 
+### Updating
+
+Once a release binary is installed, update it with:
+
+```bash
+sudo isanager self-update
+```
+
+It asks GitHub for the latest release and stops with `isanager <version> is up to date` when there is nothing newer. Otherwise it downloads the tarball and its `.sha256`, checks the checksum, unpacks it and replaces the running binary in one step, then prints `isanager updated from <old> to <new>`. It needs `curl`, `tar` and `sha256sum`, which Debian and Ubuntu ship by default.
+
+- Use `sudo` when the binary is in a folder only root can write, such as `/usr/local/bin`. Without it, isanager stops with `cannot replace <path>: Permission denied (os error 13), run: sudo isanager self-update` and leaves the binary as it was. For a binary in your own folder (for example `~/.local/bin`), run it without `sudo`.
+- It never reads your configuration, so it works the same under `sudo`.
+- The checksum comes from the same release, so it catches a broken download, not a tampered release. Downloads go over HTTPS from this repository's GitHub releases only.
+- Only the Linux x86_64 binary is published. On other machines it stops with `no release binary for <arch>, build from source`.
+
 ### From source
 
 Install [rustup](https://rustup.rs). The repository pins its Rust version in `rust-toolchain.toml`, and rustup installs that version on the first build. Then, from a clone of this repository:
@@ -33,7 +48,7 @@ Install [rustup](https://rustup.rs). The repository pins its Rust version in `ru
 cargo install --locked --path .
 ```
 
-This puts the `isanager` binary in `~/.cargo/bin`, which rustup adds to your `PATH`. Run the same command again to update it.
+This puts the `isanager` binary in `~/.cargo/bin`, which rustup adds to your `PATH`. Run the same command again to update it (`self-update` would replace a source build with the release binary).
 
 ## Configuration
 
@@ -189,6 +204,7 @@ Targets are service codes, or group names with `-g`. `-a` targets every service.
 | `update` | `docker compose pull`, then `docker compose up -d --force-recreate` only if the pull succeeded. After all services, `docker image prune -f` runs once if at least one service was recreated. |
 | `logs` | `docker compose logs`, or `docker compose logs -f` with `-f`. Exactly one service. |
 | `status` | A table of the services (see below). Without targets it lists every service. |
+| `self-update` | Replaces isanager with the latest release (see [Updating](#updating)). Takes no targets or options. |
 
 | Option | Meaning |
 |---|---|

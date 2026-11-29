@@ -26,7 +26,8 @@ pub enum ComposeCommand {
 }
 
 impl ComposeCommand {
-    /// The compose command for `command`, or `None` for `logs` and `status`.
+    /// The compose command for `command`, or `None` for `logs`, `status` and
+    /// `self-update`.
     #[must_use]
     pub fn from_command(command: Command) -> Option<Self> {
         match command {
@@ -34,7 +35,7 @@ impl ComposeCommand {
             Command::Down => Some(Self::Down),
             Command::Update => Some(Self::Update),
             Command::Recreate => Some(Self::Recreate),
-            Command::Logs | Command::Status => None,
+            Command::Logs | Command::Status | Command::SelfUpdate => None,
         }
     }
 
