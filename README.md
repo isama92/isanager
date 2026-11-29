@@ -35,7 +35,7 @@ sudo isanager self-update
 
 It asks GitHub for the latest release and stops with `isanager <version> is up to date` when there is nothing newer. Otherwise it downloads the tarball and its `.sha256`, checks the checksum, unpacks it and replaces the running binary in one step, then prints `isanager updated from <old> to <new>`. It needs `curl`, `tar` and `sha256sum`, which Debian and Ubuntu ship by default.
 
-- Use `sudo` when the binary is in a folder only root can write, such as `/usr/local/bin`. Without it, isanager stops with `cannot replace <path>: Permission denied, run: sudo isanager self-update` and leaves the binary as it was. For a binary in your own folder (for example `~/.local/bin`), run it without `sudo`.
+- Use `sudo` when the binary is in a folder only root can write, such as `/usr/local/bin`. Without it, isanager stops with `cannot replace <path>: Permission denied (os error 13), run: sudo isanager self-update` and leaves the binary as it was. For a binary in your own folder (for example `~/.local/bin`), run it without `sudo`.
 - It never reads your configuration, so it works the same under `sudo`.
 - The checksum comes from the same release, so it catches a broken download, not a tampered release. Downloads go over HTTPS from this repository's GitHub releases only.
 - Only the Linux x86_64 binary is published. On other machines it stops with `no release binary for <arch>, build from source`.

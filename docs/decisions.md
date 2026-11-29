@@ -100,7 +100,7 @@ Exit codes used below are defined in D11.
   | Code | Meaning |
   |---|---|
   | 0 | Everything succeeded. `logs` interrupted with Ctrl+C is a success. |
-  | 1 | At least one service failed, `status` produced an error row or could not write its table (D27), or the final prune failed. |
+  | 1 | At least one service failed, `status` produced an error row or could not write its table (D27), the final prune failed, or `self-update` failed (D31). |
   | 2 | Usage or configuration error: CLI parse error, validation failure, missing or malformed `config.yaml`, invalid `LOG_LEVEL`. |
 
 - **Parts:** 1 to 4, 8 to 11.
@@ -311,7 +311,7 @@ Exit codes used below are defined in D11.
 - **Rust:**
   - `isanager self-update` is a command like `up`. It runs right after the command line is parsed, before `isanager.ini` and `config.yaml` are read, so it works without a config dir and the same under `sudo`. Targets, `-g`, `-a` or `-f` with it print `self-update takes no targets or flags`, exit 2.
   - It asks GitHub for the latest release of the repository in `Cargo.toml` (`curl -fsSL https://api.github.com/repos/<owner>/<repo>/releases/latest`, `tag_name`). A version that is not newer than the running one (numeric `major.minor.patch`) prints `isanager <version> is up to date`, exit 0.
-  - Otherwise, in a fresh temp dir that is removed afterwards, it downloads the tarball and its `.sha256` with `curl`, checks it with `sha256sum -c` and unpacks it with `tar`, then copies the binary next to the running one as `.<name>.new`, makes it executable and renames it over the running binary. It prints `isanager updated from <old> to <new>`, exit 0.
+  - Otherwise, in a fresh private temp dir (random name, mode 0700, created by `tempfile`, never an existing path, so another local user cannot swap the files in a shared `/tmp`) that is removed afterwards, it downloads the tarball and its `.sha256` with `curl`, checks it with `sha256sum -c` and unpacks it with `tar`, then copies the binary next to the running one as `.<name>.new`, makes it executable and renames it over the running binary. It prints `isanager updated from <old> to <new>`, exit 0.
   - Any failing step prints `self-update failed: <step>: <first line of the tool's stderr, or the OS error>` (a missing tool: `cannot run <tool>: <OS error>`, as in D22), exit 1. A binary it cannot replace prints `cannot replace <path>: <OS error>, run: sudo isanager self-update`, exit 1. It never calls `sudo` itself. Only `x86_64` has a release binary: other architectures print `no release binary for <arch>, build from source`, exit 1.
   - Messages go to stdout (success) and stderr (errors) without the logger, which is set up from `isanager.ini`.
 - **Why:** the owner installs every release by hand on the server. Shelling out to `curl`, `tar` and `sha256sum` keeps the binary free of an HTTP and TLS stack, like the docker commands, and the tests use a fake `curl`. The checksum comes from the same release, so it guards against a broken download, not against a compromised release.

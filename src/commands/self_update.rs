@@ -230,8 +230,8 @@ pub fn run_with(
 }
 
 /// Replaces `target` with `new`: copies it next to `target` as
-/// `.<name>.new`, makes it executable and renames it over `target`, so the
-/// binary is never half written. The staged copy is removed on failure.
+/// `.<name>.new`, makes it executable, flushes it to disk and renames it
+/// over `target`, so the binary is never half written. The staged copy is removed on failure.
 ///
 /// # Errors
 ///
@@ -245,6 +245,8 @@ pub fn install(new: &Path, target: &Path) -> io::Result<()> {
     ));
     let result = fs::copy(new, &staged)
         .and_then(|_| fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)))
+        // On disk before the rename, so a crash never leaves an empty binary.
+        .and_then(|()| fs::File::open(&staged)?.sync_all())
         .and_then(|()| fs::rename(&staged, target));
     if result.is_err() {
         let _ = fs::remove_file(&staged);
@@ -253,7 +255,7 @@ pub fn install(new: &Path, target: &Path) -> io::Result<()> {
 }
 
 /// Runs `self-update` for the running binary with the real runner,
-/// installer and a fresh temp dir, which is removed afterwards.
+/// installer and a fresh private temp dir, which is removed afterwards.
 ///
 /// # Errors
 ///
@@ -272,19 +274,22 @@ pub fn run(runner: &dyn Runner) -> Result<Outcome, SelfUpdateError> {
         reason: format!("unexpected repository '{REPOSITORY}'"),
     })?;
     let target = std::env::current_exe().map_err(prepare)?;
-    let work_dir =
-        std::env::temp_dir().join(format!("isanager-self-update-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&work_dir);
-    fs::create_dir_all(&work_dir).map_err(prepare)?;
+    // A fresh private dir: random name, mode 0700, never an existing path.
+    // A predictable or reused dir in a shared /tmp would let another local
+    // user swap the binary between the checksum check and the install.
+    let work_dir = tempfile::Builder::new()
+        .prefix("isanager-self-update-")
+        .tempdir()
+        .map_err(prepare)?;
     let plan = Plan {
         current,
         repo,
         arch: std::env::consts::ARCH,
-        work_dir: &work_dir,
+        work_dir: work_dir.path(),
         target: &target,
     };
     let outcome = run_with(runner, &plan, &install);
-    let _ = fs::remove_dir_all(&work_dir);
+    let _ = work_dir.close();
     outcome
 }
 

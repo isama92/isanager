@@ -254,9 +254,26 @@ fn run_status(isa: &mut Isanager) -> (Option<i32>, String, String) {
     run(isa, &["status"])
 }
 
+/// Runs `cmd` and returns its output. Retries a spawn that fails with
+/// ETXTBSY: a binary copied by [`isanager_copy`] can still be held open for
+/// writing by a child that another test thread forked during the copy
+/// (rust-lang/rust#114554).
+fn spawn_output(cmd: &mut Command) -> std::process::Output {
+    const ETXTBSY: i32 = 26;
+    for _ in 0..100 {
+        match cmd.output() {
+            Err(err) if err.raw_os_error() == Some(ETXTBSY) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            result => return result.expect("failed to spawn isanager"),
+        }
+    }
+    panic!("isanager stayed busy (ETXTBSY)");
+}
+
 /// Runs the binary with `args` and returns (exit code, stdout, stderr).
 fn run(isa: &mut Isanager, args: &[&str]) -> (Option<i32>, String, String) {
-    let out = isa.args(args).output().expect("failed to spawn isanager");
+    let out = spawn_output(isa.args(args));
     (
         out.status.code(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
