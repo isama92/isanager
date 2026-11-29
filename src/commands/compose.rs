@@ -35,7 +35,12 @@ impl ComposeCommand {
             Command::Down => Some(Self::Down),
             Command::Update => Some(Self::Update),
             Command::Recreate => Some(Self::Recreate),
-            Command::Logs | Command::Status | Command::SelfUpdate | Command::CheckDisabled => None,
+            Command::Logs
+            | Command::Status
+            | Command::SelfUpdate
+            | Command::CheckDisabled
+            | Command::Suspend
+            | Command::Resume => None,
         }
     }
 
@@ -62,6 +67,9 @@ const PRUNE: &[&str] = &["docker", "image", "prune", "-f"];
 pub struct Outcome {
     pub ok: Vec<String>,
     pub failed: Vec<String>,
+    /// Positions of the failed services in the list that was run, in run
+    /// order, so callers can map them back to their codes (`resume`, D34).
+    pub failed_indices: Vec<usize>,
     /// The final `docker image prune -f` of `update` ran and failed (D9).
     pub prune_failed: bool,
 }
@@ -101,6 +109,17 @@ pub fn run(
     base_dir: Option<&Path>,
     out: &mut dyn Write,
 ) -> bool {
+    run_outcome(runner, command, services, base_dir, out).success()
+}
+
+/// Like [`run`], but returns the whole [`Outcome`] (which services failed).
+pub fn run_outcome(
+    runner: &dyn Runner,
+    command: ComposeCommand,
+    services: &[&Service],
+    base_dir: Option<&Path>,
+    out: &mut dyn Write,
+) -> Outcome {
     let outcome = run_with(
         command,
         services,
@@ -108,7 +127,7 @@ pub fn run(
         &mut |level, message| log::log!(level, "{message}"),
     );
     let _ = writeln!(out, "{}", outcome.summary());
-    outcome.success()
+    outcome
 }
 
 /// The logic of [`run`], with the docker call and the log sink injected.
@@ -124,7 +143,7 @@ fn run_with(
     // The path of the last service recreated by `update`: prune runs there
     // once at the end, and only if there is one (D9).
     let mut last_recreated: Option<&str> = None;
-    for service in services {
+    for (index, service) in services.iter().enumerate() {
         let name = service.display_name();
         // Validation guarantees a path. Without one `execute` fails the
         // service with `path not found`.
@@ -149,6 +168,7 @@ fn run_with(
         } else {
             log(Level::Debug, &format!("[{name}] command failed"));
             outcome.failed.push(name.to_owned());
+            outcome.failed_indices.push(index);
         }
     }
     if let Some(path) = last_recreated
@@ -262,6 +282,7 @@ mod tests {
             assert_eq!(calls, expected, "row {}", index + 1);
             assert_eq!(outcome.ok, names(&["Alpha", "Gamma"]), "row {}", index + 1);
             assert_eq!(outcome.failed, names(&["b"]), "row {}", index + 1);
+            assert_eq!(outcome.failed_indices, [1], "row {}", index + 1);
             assert!(!outcome.prune_failed, "row {}", index + 1);
             assert!(!outcome.success(), "row {}", index + 1);
         }
@@ -436,6 +457,7 @@ mod tests {
                 ok: names(ok),
                 failed: names(failed),
                 prune_failed: false,
+                ..Outcome::default()
             };
             assert_eq!(outcome.summary(), *expected, "row {}", index + 1);
         }
@@ -444,6 +466,7 @@ mod tests {
             ok: names(&["a"]),
             failed: vec![],
             prune_failed: true,
+            ..Outcome::default()
         };
         assert_eq!(outcome.summary(), "1 ok");
     }

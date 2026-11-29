@@ -72,17 +72,7 @@ pub fn validate(cli: &Cli, config: &Config) -> Result<(), ValidationError> {
     if cli.group && cli.all {
         return Err(ValidationError::GroupWithAll);
     }
-    if config.services.is_empty() {
-        return Err(ValidationError::ServicesRequired);
-    }
-    for service in &config.services {
-        if service.code.is_none() {
-            return Err(ValidationError::CodeRequired);
-        }
-        if service.path.is_none() {
-            return Err(ValidationError::PathRequired);
-        }
-    }
+    validate_config(config)?;
     if !cli.all {
         let unknown = cli.targets.iter().find(|target| {
             !config
@@ -96,6 +86,28 @@ pub fn validate(cli: &Cli, config: &Config) -> Result<(), ValidationError> {
             } else {
                 ValidationError::CodeNotFound(target.clone())
             });
+        }
+    }
+    Ok(())
+}
+
+/// The rules about `config.yaml` alone (Python's rules 6 to 8): at least one
+/// service, and each with a `code` and a `path`. Also used by `suspend` and
+/// `resume`, which take no targets (`docs/decisions.md` D34).
+///
+/// # Errors
+///
+/// The [`ValidationError`] of the first rule that fails.
+pub fn validate_config(config: &Config) -> Result<(), ValidationError> {
+    if config.services.is_empty() {
+        return Err(ValidationError::ServicesRequired);
+    }
+    for service in &config.services {
+        if service.code.is_none() {
+            return Err(ValidationError::CodeRequired);
+        }
+        if service.path.is_none() {
+            return Err(ValidationError::PathRequired);
         }
     }
     Ok(())

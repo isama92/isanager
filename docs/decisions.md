@@ -100,7 +100,7 @@ Exit codes used below are defined in D11.
   | Code | Meaning |
   |---|---|
   | 0 | Everything succeeded. `logs` interrupted with Ctrl+C is a success. |
-  | 1 | At least one service failed, `status` produced an error row or could not write its table (D27), the final prune failed, `self-update` failed (D31), or `check-disabled` found a running or unreadable disabled service (D33). |
+  | 1 | At least one service failed, `status` produced an error row or could not write its table (D27), the final prune failed, `self-update` failed (D31), `check-disabled` found a running or unreadable disabled service (D33), or `suspend`/`resume` could not read a state, save or update the list, or start or stop a service (D34). |
   | 2 | Usage or configuration error: CLI parse error, validation failure, missing or malformed `config.yaml`, invalid `LOG_LEVEL`. |
 
 - **Parts:** 1 to 4, 8 to 11.
@@ -341,3 +341,16 @@ Exit codes used below are defined in D11.
   - It exits 0 when no disabled service runs and every state was read, 1 otherwise, so it can be used from cron or scripts.
 - **Why:** disabling a service does not stop it (D32), so a service disabled while running would keep running unnoticed.
 - **Parts:** 10.
+
+## D34. `suspend` and `resume`
+
+- **Python:** no equivalent. The owner stopped everything with `down -a` before a reboot and had to remember what to start again.
+- **Choice:** fix (added on 2026-11-29 after the migration, confirmed by the owner).
+- **Rust:**
+  - Both commands load `isanager.ini` and `config.yaml` and use the enabled services only (D32). Targets, `-g`, `-a` or `-f` log `<command> takes no targets or flags` at error, exit 2. Of the validation rules (Part 4) they apply the ones about the config alone (at least one service, each with a `code` and a `path`), so a running service without a code can never be stopped without being saved.
+  - The list lives in the state dir: `$XDG_STATE_HOME/isanager` when it is set, non empty and absolute, otherwise `$HOME/.local/state/isanager`. Neither: `cannot find the state directory: set XDG_STATE_HOME or HOME`, exit 2. The file is `suspended`, plain text, one service code per line. Besides `self-update` replacing the binary (D31), it is the only file isanager writes (Python wrote none).
+  - `suspend` reads every service's state with the `status` collection (Part 10a). Running means `up` or `restarting` (Part 10c), as in `check-disabled` (D33). A state that cannot be read logs `cannot read the state of <name>, it is not saved` as a warning shown whatever the level, and the run exits 1.
+  - When nothing runs, `suspend` warns `nothing is running: the saved list is kept and nothing is stopped`, writes nothing and stops nothing (exit 0, or 1 after an unreadable state). Otherwise it replaces the list with the running codes, written to a temp file and renamed so it is never half written (`cannot save <path>: <OS error>` stops before anything is stopped, exit 1), prints `saved <n> running services: <names>`, then runs `down` on every enabled service in the `down` order of D30, with the summary line of D10.
+  - `resume` without a list prints `nothing to resume`, exit 0. Otherwise it matches the saved codes to the enabled services like targets: case insensitively (D5), and a code shared by several services names all of them, each once (D14). A code that matches none logs `<code> from the saved list is not in config.yaml or is disabled, skipped` as a warning. It runs `up` on the matches in the `up` order of D30, with the summary line, then deletes the list, or rewrites it with only the services that failed, so another `resume` retries them (exit 1). When every saved code was skipped it prints `nothing to resume` and deletes the list.
+- **Why:** after a reboot the owner wants back exactly what was running, not every service in the file. Refusing to overwrite the list when nothing runs keeps a second `suspend` from losing it, and replacing it otherwise avoids merging a stale list with services started by hand since.
+- **Parts:** 8, 10.

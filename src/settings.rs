@@ -17,6 +17,26 @@ use thiserror::Error;
 use crate::config::CONFIG_FILE;
 use crate::expand::{ExpandError, expand};
 
+/// Resolves the state dir, where `suspend` saves its list (D34):
+/// `$XDG_STATE_HOME/isanager` if non empty and absolute (XDG spec), else
+/// `$HOME/.local/state/isanager` if `HOME` is non empty.
+///
+/// # Errors
+///
+/// [`SettingsError::NoStateDir`] when neither applies.
+pub fn state_dir<F>(lookup: F) -> Result<PathBuf, SettingsError>
+where
+    F: Fn(&str) -> Option<OsString>,
+{
+    let non_empty = |name: &str| lookup(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(xdg) = non_empty("XDG_STATE_HOME").filter(|p| p.is_absolute()) {
+        return Ok(xdg.join("isanager"));
+    }
+    non_empty("HOME")
+        .map(|home| home.join(".local").join("state").join("isanager"))
+        .ok_or(SettingsError::NoStateDir)
+}
+
 /// Name of the settings file inside the config dir.
 pub const SETTINGS_FILE: &str = "isanager.ini";
 
@@ -25,6 +45,8 @@ pub const SETTINGS_FILE: &str = "isanager.ini";
 pub enum SettingsError {
     #[error("cannot find the config directory: set ISANAGER_CONFIG_DIR, XDG_CONFIG_HOME or HOME")]
     NoConfigDir,
+    #[error("cannot find the state directory: set XDG_STATE_HOME or HOME")]
+    NoStateDir,
     #[error("cannot read {}: {source}", path.display())]
     Unreadable { path: PathBuf, source: io::Error },
     #[error(
@@ -300,6 +322,35 @@ mod tests {
                 ),
             }
         }
+    }
+
+    #[test]
+    fn state_dir_resolution() {
+        let cases: &[ConfigDirCase] = &[
+            (
+                &[("XDG_STATE_HOME", "/st"), ("HOME", "/h")],
+                Some("/st/isanager"),
+            ),
+            (
+                &[("XDG_STATE_HOME", "rel"), ("HOME", "/h")],
+                Some("/h/.local/state/isanager"),
+            ),
+            (
+                &[("XDG_STATE_HOME", ""), ("HOME", "/h")],
+                Some("/h/.local/state/isanager"),
+            ),
+            (&[("HOME", "/h")], Some("/h/.local/state/isanager")),
+            (&[("HOME", "")], None),
+            (&[], None),
+        ];
+        for (vars, expected) in cases {
+            let got = state_dir(lookup(vars)).ok();
+            assert_eq!(got, expected.map(PathBuf::from), "vars: {vars:?}");
+        }
+        assert_eq!(
+            SettingsError::NoStateDir.to_string(),
+            "cannot find the state directory: set XDG_STATE_HOME or HOME"
+        );
     }
 
     #[test]
