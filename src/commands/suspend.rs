@@ -3,7 +3,7 @@
 //! `suspend` saves the codes of the services that run, then stops every
 //! service. `resume` starts only the saved services and forgets the list,
 //! except the services that failed to start. The list is a plain text file
-//! in the state dir, one code per line: the only file isanager writes.
+//! in the state dir, one code per line.
 
 use std::fs;
 use std::io::{self, Write};
@@ -40,8 +40,9 @@ pub fn split_running<'a>(rows: &[ServiceStatus<'a>]) -> (Vec<&'a Service>, Vec<&
     (running, unreadable)
 }
 
-/// The `services` named by the saved `codes` (compared case insensitively,
-/// like targets, D5), and the codes that match none of them.
+/// The `services` named by the saved `codes`, and the codes that match none
+/// of them. Like a target (D5, D14), a code matches case insensitively and
+/// names every service with that code, each listed once.
 #[must_use]
 pub fn match_saved<'a>(
     codes: &[String],
@@ -51,15 +52,18 @@ pub fn match_saved<'a>(
     let mut skipped = Vec::new();
     for code in codes {
         let target = code.to_lowercase();
-        match services
+        let mut found = false;
+        for service in services
             .iter()
-            .find(|service| service.matches(&target, false))
+            .filter(|service| service.matches(&target, false))
         {
-            Some(service) if !matched.iter().any(|seen| std::ptr::eq(*seen, *service)) => {
+            found = true;
+            if !matched.iter().any(|seen| std::ptr::eq(*seen, *service)) {
                 matched.push(service);
             }
-            Some(_) => {}
-            None => skipped.push(code.clone()),
+        }
+        if !found {
+            skipped.push(code.clone());
         }
     }
     (matched, skipped)
@@ -300,7 +304,13 @@ mod tests {
     #[test]
     fn matches_saved_codes() {
         let (a, b) = (service("Alpha"), service("beta"));
-        let services = [&a, &b];
+        let (d1, d2) = (service("dup"), service("DUP"));
+        let services = [&a, &b, &d1, &d2];
+        // A code shared by several services names all of them.
+        let saved = vec!["dup".to_owned(), "DUP".to_owned()];
+        let (matched, skipped) = match_saved(&saved, &services);
+        assert_eq!(codes(&matched), ["dup", "DUP"]);
+        assert_eq!(skipped.len(), 0, "{skipped:?}");
         let saved: Vec<String> = ["alpha", "BETA", "gone", "alpha"]
             .iter()
             .map(|s| (*s).to_owned())

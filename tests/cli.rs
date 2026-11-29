@@ -1649,3 +1649,49 @@ fn resume_with_only_unknown_codes() {
     assert_eq!(stdout, "nothing to resume\n");
     assert!(!saved.exists());
 }
+
+/// D34: `suspend` refuses a config where a service has no code, before
+/// anything is stopped or saved.
+#[test]
+fn suspend_requires_codes() {
+    let mut isa = isanager();
+    let root = write_suspend_config(&isa);
+    isa.write_config(&format!(
+        "services:\n  - code: a\n    path: {}\n  - name: NoCode\n    path: {}\n",
+        root.join("a").display(),
+        root.join("b").display()
+    ));
+    isa.env("FAKE_DOCKER_STDOUT", RUNNING_PS);
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["suspend"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(stdout, "");
+    assert!(stderr.contains("Service `code` is required"), "{stderr}");
+    assert!(!saved_list(&isa).exists());
+    assert_eq!(docker_calls(&log), Vec::<String>::new());
+}
+
+/// D34: a saved code shared by several services starts all of them, like
+/// `up <code>` (D14).
+#[test]
+fn resume_starts_every_service_with_the_code() {
+    let mut isa = isanager();
+    let root = isa.root.path().join("srv");
+    for dir in ["one", "two"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    isa.write_config(&format!(
+        "services:\n  - code: dup\n    path: {}\n  - code: DUP\n    path: {}\n",
+        root.join("one").display(),
+        root.join("two").display()
+    ));
+    let saved = saved_list(&isa);
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, "dup\nDUP\n").unwrap();
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["resume"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "2 ok\n");
+    let root = root.canonicalize().unwrap();
+    assert_eq!(calls_for(&log, &root, "compose up"), ["one", "two"]);
+}

@@ -211,6 +211,12 @@ fn suspend_or_resume(cli: &Cli, config: &config::Config, base_dir: Option<&Path>
         log::error!("{name} takes no targets or flags");
         return ExitCode::from(2);
     }
+    // The config rules every other command gets: a service without a code
+    // could be stopped but never saved (D34).
+    if let Err(err) = validate::validate_config(config) {
+        log::error!("{err}");
+        return ExitCode::from(2);
+    }
     let state_dir = match settings::state_dir(|var| std::env::var_os(var)) {
         Ok(dir) => dir,
         Err(err) => {

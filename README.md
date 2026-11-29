@@ -106,7 +106,7 @@ isanager resume    # after the reboot
 
 - `suspend` checks which services run (`up` or `restarting`, as in `status`), saves their codes to `~/.local/state/isanager/suspended` (or `$XDG_STATE_HOME/isanager/suspended`), prints `saved 3 running services: …` and then runs `down` on every service, the ones with the lowest `priority` last.
 - If nothing runs, `suspend` warns `nothing is running: the saved list is kept and nothing is stopped` and does nothing, so running it twice never loses the list. When something runs, it replaces the previous list.
-- `resume` runs `up` only on the saved services, the lowest `priority` first, and deletes the list. Services that fail to start stay in the list, so running `resume` again retries them. A saved service that is no longer in `config.yaml` or is now disabled is skipped with a warning. With no saved list it prints `nothing to resume`.
+- `resume` runs `up` only on the saved services, the lowest `priority` first, and deletes the list. Services that fail to start stay in the list, so running `resume` again retries them. A saved service that is no longer in `config.yaml` or is now disabled is skipped with a warning. With no saved list, or when every saved service was skipped, it prints `nothing to resume`.
 - A service whose state `suspend` cannot read is not saved, and the run exits with 1 after a warning.
 
 ### Disabled services
