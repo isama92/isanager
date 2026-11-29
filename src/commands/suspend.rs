@@ -98,9 +98,7 @@ pub fn read_saved(path: &Path) -> io::Result<Option<Vec<String>>> {
 ///
 /// The I/O error of the step that failed. The temp file is removed.
 pub fn write_saved(path: &Path, codes: &[String]) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
+    path.parent().map(fs::create_dir_all).transpose()?;
     let temp = path.with_extension("tmp");
     let mut content = codes.join("\n");
     if !content.is_empty() {
@@ -334,6 +332,9 @@ mod tests {
         remove_saved(&path).unwrap();
         assert!(!path.exists());
         remove_saved(&path).unwrap();
+        // An empty list is an empty file.
+        write_saved(&path, &[]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "");
     }
 
     #[test]

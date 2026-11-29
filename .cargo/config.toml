@@ -2,4 +2,4 @@
 # Coverage gate, used locally and in CI (keep both in sync by only calling `cargo cov`).
 # cargo-llvm-cov already leaves the workspace tests/ directory out of the
 # report by default, which is the only exclusion. See CLAUDE.md.
-cov = ["llvm-cov", "--locked", "--all-features", "--fail-under-lines", "95"]
+cov = ["llvm-cov", "--locked", "--all-features", "--fail-under-lines", "99"]

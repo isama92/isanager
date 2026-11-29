@@ -161,22 +161,15 @@ fn dispatch(
     out: &mut dyn Write,
     color: bool,
 ) -> bool {
-    let compose = match cli.command {
-        Command::Up => ComposeCommand::Up,
-        Command::Down => ComposeCommand::Down,
-        Command::Update => ComposeCommand::Update,
-        Command::Recreate => ComposeCommand::Recreate,
-        Command::Logs => return logs::run(runner, services, base_dir, cli.follow),
-        // `run` handles it before reading the config; kept for completeness.
-        Command::SelfUpdate => return self_update(runner, out),
-        // `run` handles it before validation, with the disabled services;
-        // here there are none.
-        Command::CheckDisabled => return check_disabled::run(runner, &[], base_dir, out, color),
-        // `run` handles them before validation, with the state dir.
-        Command::Suspend | Command::Resume => return false,
-        Command::Status => return status::run(runner, services, base_dir, out, color),
-    };
-    compose::run(runner, compose, services, base_dir, out)
+    match cli.command {
+        Command::Logs => logs::run(runner, services, base_dir, cli.follow),
+        Command::Status => status::run(runner, services, base_dir, out, color),
+        // `self-update`, `check-disabled`, `suspend` and `resume` never get
+        // here: `run` handles them earlier (D31, D33, D34), and they are not
+        // compose commands.
+        command => ComposeCommand::from_command(command)
+            .is_some_and(|compose| compose::run(runner, compose, services, base_dir, out)),
+    }
 }
 
 /// Puts `services` in priority order for the commands that run several

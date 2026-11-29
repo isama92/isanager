@@ -1695,3 +1695,80 @@ fn resume_starts_every_service_with_the_code() {
     let root = root.canonicalize().unwrap();
     assert_eq!(calls_for(&log, &root, "compose up"), ["one", "two"]);
 }
+
+/// D34: a state dir that cannot be created stops `suspend` before anything
+/// is stopped.
+#[test]
+fn suspend_cannot_save() {
+    let mut isa = isanager();
+    let root = write_suspend_config(&isa);
+    let blocker = isa.root.path().join("not-a-dir");
+    std::fs::write(&blocker, "").unwrap();
+    isa.env("XDG_STATE_HOME", &blocker)
+        .env("FAKE_DOCKER_STDOUT", RUNNING_PS);
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["suspend"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(stdout, "");
+    assert!(stderr.contains("cannot save "), "{stderr}");
+    assert_eq!(calls_for(&log, &root, "compose down"), Vec::<String>::new());
+}
+
+/// D34: a saved list that cannot be read, or cannot be deleted after a
+/// successful `resume`, exits 1.
+#[test]
+fn resume_list_errors() {
+    use std::os::unix::fs::PermissionsExt;
+    // The list is a directory: it cannot be read.
+    let mut isa = isanager();
+    write_suspend_config(&isa);
+    std::fs::create_dir_all(saved_list(&isa)).unwrap();
+    let (code, _, stderr) = run(&mut isa, &["resume"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("cannot read "), "{stderr}");
+
+    // The state dir is read only: the list cannot be deleted afterwards.
+    let mut isa = isanager();
+    write_suspend_config(&isa);
+    let saved = saved_list(&isa);
+    let state = saved.parent().unwrap().to_owned();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(&saved, "a\n").unwrap();
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let (code, stdout, stderr) = run(&mut isa, &["resume"]);
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(stdout, "1 ok\n");
+    assert!(stderr.contains("cannot update "), "{stderr}");
+}
+
+/// D34: without a state dir, `suspend` and `resume` exit 2.
+#[test]
+fn suspend_without_state_dir() {
+    for command in ["suspend", "resume"] {
+        let mut isa = isanager();
+        write_suspend_config(&isa);
+        isa.env("HOME", "");
+        let (code, _, stderr) = run(&mut isa, &[command]);
+        assert_eq!(code, Some(2), "{command}: {stderr}");
+        assert!(
+            stderr.contains("cannot find the state directory: set XDG_STATE_HOME or HOME"),
+            "{command}: {stderr}"
+        );
+    }
+}
+
+/// D33, D27: a table `check-disabled` cannot write is an error, exit 1.
+#[test]
+fn check_disabled_write_error() {
+    let mut isa = isanager();
+    write_disabled_config(&isa, "");
+    let full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    isa.stdout(full);
+    let (code, _, stderr) = run(&mut isa, &["check-disabled"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("cannot write the status table"), "{stderr}");
+}
