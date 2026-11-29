@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.6](https://github.com/isama92/isanager/compare/v0.1.5...v0.1.6) - 2026-11-29
+
+### Added
+
+- disabled services, and check-disabled to find the ones still running ([#35](https://github.com/isama92/isanager/pull/35))
+
 ## [0.1.5](https://github.com/isama92/isanager/compare/v0.1.4...v0.1.5) - 2026-11-29
 
 ### Added
