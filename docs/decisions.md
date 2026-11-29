@@ -100,7 +100,7 @@ Exit codes used below are defined in D11.
   | Code | Meaning |
   |---|---|
   | 0 | Everything succeeded. `logs` interrupted with Ctrl+C is a success. |
-  | 1 | At least one service failed, `status` produced an error row or could not write its table (D27), the final prune failed, or `self-update` failed (D31). |
+  | 1 | At least one service failed, `status` produced an error row or could not write its table (D27), the final prune failed, `self-update` failed (D31), or `check-disabled` found a running or unreadable disabled service (D33). |
   | 2 | Usage or configuration error: CLI parse error, validation failure, missing or malformed `config.yaml`, invalid `LOG_LEVEL`. |
 
 - **Parts:** 1 to 4, 8 to 11.
@@ -296,7 +296,7 @@ Exit codes used below are defined in D11.
 - **Python:** services run in config order with `-a`, and in command line order (then config order) with codes or `-g` (Part 5). There is no way to start databases or a reverse proxy before the services that need them.
 - **Choice:** fix (added on 2026-11-29 after the migration, confirmed by the owner).
 - **Rust:**
-  - Each service in `config.yaml` may have `priority`, an integer (negative allowed). Absent or `null` means no priority. Any other value is a load error, `<path>: service <n> \`priority\` must be an integer`, exit 2.
+  - Each service in `config.yaml` may have `priority`, an integer (negative allowed). Absent or `null` means no priority. Any other value is a load error, `<path>: service <n> \`priority\` must be an integer`, exit 2. A disabled service's `priority` is not checked (D32).
   - After target resolution (Part 5), `up`, `update` and `recreate` run in ascending priority, then the services without one. `down` runs in the reverse rule: the services without a priority first, then descending priority, so whatever starts first stops last.
   - It applies to every run of these commands, whether the services come from `-a`, `-g` or codes on the command line. Services with the same priority (or none) keep the order resolution gave them. `status` keeps config order, and `logs` runs one service.
   - The summary line (D10) lists failures in the new run order. `update` still prunes once at the end (D9).
@@ -316,3 +316,28 @@ Exit codes used below are defined in D11.
   - Messages go to stdout (success) and stderr (errors) without the logger, which is set up from `isanager.ini`.
 - **Why:** the owner installs every release by hand on the server. Shelling out to `curl`, `tar` and `sha256sum` keeps the binary free of an HTTP and TLS stack, like the docker commands, and the tests use a fake `curl`. The checksum comes from the same release, so it guards against a broken download, not against a compromised release.
 - **Parts:** 1, 11, 12.
+
+## D32. Disabled services
+
+- **Python:** a service can only be switched off by removing or commenting out its entry.
+- **Choice:** fix (added on 2026-11-29 after the migration, confirmed by the owner).
+- **Rust:**
+  - A service with `disabled: true` is removed while `config.yaml` is loaded, before validation (Part 4), target resolution (Part 5) and priority ordering (D30). Every command except `check-disabled` (D33) behaves as if the entry were not in the file: `-a`, `-g` and `status` skip it, naming its code gives `Service code '<code>' does not exist`, a group with only disabled services gives `Service group '<group>' does not exist`, and a config where every service is disabled gives ``Config `services` are required``.
+  - `disabled` must be a boolean (YAML 1.2: `true`, `false` and their capitalised forms, D21). Absent and `null` mean `false`. Any other value is a load error, ``<path>: service <n> `disabled` must be true or false``, exit 2.
+  - The other fields of a disabled entry are read leniently: a list, a mapping or an invalid `priority` becomes missing instead of a load error. Without `name` and `code` its display name is `service <n>`. The entry itself must still be a mapping.
+  - Positions in load errors count every entry, disabled ones included.
+  - At debug, `ignoring disabled service <name>` is logged for each disabled entry.
+- **Why:** the owner keeps switched off services in the file so they are easy to bring back, and "not in the file" is the simplest rule to predict.
+- **Parts:** 3, 4, 5.
+
+## D33. `check-disabled`
+
+- **Python:** no equivalent.
+- **Choice:** fix (added on 2026-11-29 after the migration, confirmed by the owner).
+- **Rust:**
+  - `isanager check-disabled` loads `isanager.ini` and `config.yaml` like any command, then runs before validation, so a config where every service is disabled is fine. Targets, `-g`, `-a` or `-f` log `check-disabled takes no targets or flags` at error, exit 2.
+  - Without disabled services it prints `no disabled services`, exit 0.
+  - Otherwise it runs the `status` collection (Part 10a, D25, D26) on the disabled services only, prints the same table (Part 10d, colours and `NO_COLOR`, D27 for write errors), then one line: `no disabled service is running`, `1 disabled service is running: <name>` or `<n> disabled services are running: <names>`, followed by `, <n> could not be checked: <names>` when some rows are errors. A service runs when its `status` state is `up` or `restarting` (Part 10c).
+  - It exits 0 when no disabled service runs and every state was read, 1 otherwise, so it can be used from cron or scripts.
+- **Why:** disabling a service does not stop it (D32), so a service disabled while running would keep running unnoticed.
+- **Parts:** 10.

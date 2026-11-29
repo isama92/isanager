@@ -50,12 +50,13 @@ One package: a library with all logic and a thin binary. `src/main.rs` only forw
 |---|---|---|
 | `cli.rs` | 1 | clap derive, lowercasing |
 | `settings.rs`, `logging.rs` | 0, 2 | config dir (D1), `isanager.ini` log level (D20), `base_dir` (D15) and `config_file` (D29), stderr logger |
-| `config.rs` | 3 | YAML loading, typed `Service` model |
+| `config.rs` | 3 | YAML loading, typed `Service` model, `priority` (D30), `disabled` services (D32) |
 | `validate.rs` | 4 | ordered rules as a `ValidationError` enum |
 | `targets.rs` | 5 | target resolution |
 | `expand.rs` | 6 | `${VAR}` and `$VAR` expansion (D28) with an injected env lookup |
 | `runner/mod.rs`, `runner/system.rs`, `runner/fake.rs` | 7 | `Runner` trait (the docker seam), service path resolution (`resolve_cwd`, D15), the real implementation and the test `FakeRunner` |
 | `commands/mod.rs`, `commands/compose.rs`, `commands/logs.rs` | 8, 9 | `up`, `down`, `update`, `recreate`, `logs` |
+| `commands/check_disabled.rs` | D33 | `check-disabled`: the `status` collection and table for `disabled: true` services, and the running summary |
 | `commands/self_update.rs` | D31 | `self-update`: latest release through `curl`, `sha256sum` and `tar` (via `Runner::captured`), atomic replace of the running binary |
 | `commands/status/` (`collect.rs`, `ps.rs`, `summary.rs`, `table.rs`) | 10a to 10d | `status`: parallel collection, ps JSON parsing, summary rules, table rendering |
 | `app.rs` | 11 | dispatch and exit codes (D11) |

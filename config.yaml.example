@@ -9,6 +9,9 @@
 #   group     used with -g to target several services at once (matched case insensitively)
 #   priority  a whole number: lower starts first, services without one start
 #             last, and down stops in the reverse order (docs/decisions.md D30)
+#   disabled  true to keep the entry but ignore it in every command, false by
+#             default (docs/decisions.md D32); check-disabled shows whether
+#             disabled services still run
 #
 # ${VAR} and $VAR are replaced with the environment variable VAR, which must
 # be set. An absolute path is used as it is. A relative path starts from
@@ -23,3 +26,6 @@ services:
     priority: 1
   - code: second_service_code
     path: '${SERVICES_DIR}/second_service'
+  # - code: old_service
+  #   path: '/srv/docker/old_service'
+  #   disabled: true
