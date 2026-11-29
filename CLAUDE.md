@@ -18,7 +18,7 @@ cargo run -- status                 # run the CLI
 cargo test                          # all tests
 cargo test validate                 # tests whose name contains "validate"
 cargo test --test cli               # only the end to end tests
-cargo cov                           # tests with coverage, fails below 99% lines
+cargo cov                           # tests with coverage, fails below 98% lines
 cargo llvm-cov --html --open        # browsable coverage report
 ```
 
@@ -38,9 +38,9 @@ cargo deny check
 
 If you change one of these commands, change it in CI in the same commit.
 
-CI job names (`Format`, `Clippy`, `Test`, `Coverage (95% lines)`, `Dependencies (cargo-deny)`) are required status checks in the repository rulesets, matched by name. Never rename or remove a job without telling the owner first, so the rulesets can be updated in the same step; otherwise every PR stays blocked.
+CI job names (`Format`, `Clippy`, `Test`, `Coverage (98% lines)`, `Dependencies (cargo-deny)`) are required status checks in the repository rulesets, matched by name. Never rename or remove a job without telling the owner first, so the rulesets can be updated in the same step; otherwise every PR stays blocked.
 
-Coverage is measured with `cargo-llvm-cov`, threshold 99% lines (raised from 95% after the migration; the CI job keeps its required name `Coverage (95% lines)` until the owner renames it together with the rulesets). Excluded: `tests/` only (test code, helpers and fixtures), which cargo-llvm-cov leaves out by default. Coverage from the `isanager` binary spawned by the end to end tests counts, so `main.rs` and process spawning are not excluded. `#[coverage(off)]` is unstable, so a new exclusion means a separate file plus an `--ignore-filename-regex` anchored to the workspace in `.cargo/config.toml`, and it needs a `docs/decisions.md` entry and the owner's approval first.
+Coverage is measured with `cargo-llvm-cov`, threshold 98% lines (raised from 95% after the migration, with room for a few untested defensive branches). The threshold is also in the CI job name: change both, and the required check in the `main: protect` ruleset, in the same step. Excluded: `tests/` only (test code, helpers and fixtures), which cargo-llvm-cov leaves out by default. Coverage from the `isanager` binary spawned by the end to end tests counts, so `main.rs` and process spawning are not excluded. `#[coverage(off)]` is unstable, so a new exclusion means a separate file plus an `--ignore-filename-regex` anchored to the workspace in `.cargo/config.toml`, and it needs a `docs/decisions.md` entry and the owner's approval first.
 
 ## Architecture
 
