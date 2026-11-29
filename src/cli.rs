@@ -21,6 +21,8 @@ pub enum Command {
     Status,
     /// Replace isanager with the latest release (`docs/decisions.md` D31).
     SelfUpdate,
+    /// Show whether services with `disabled: true` still run (D33).
+    CheckDisabled,
 }
 
 /// Parsed and normalised command line.

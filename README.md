@@ -77,6 +77,7 @@ The list of services. Each service has:
 | `name` | no | Shown in output instead of the code. Defaults to the code. |
 | `group` | no | Used with `-g` to target several services at once. |
 | `priority` | no | A whole number that sets the start order: lower numbers start first, services without one start last (see [Start and stop order](#start-and-stop-order)). |
+| `disabled` | no | `true` to keep the entry in the file but ignore it everywhere (see [Disabled services](#disabled-services)). Defaults to `false`. |
 
 ```yaml
 services:
@@ -93,6 +94,24 @@ services:
 - After expansion, an **absolute path** is used as it is. A **relative path** starts from a folder set in `isanager.ini` (see [Where relative paths start](#where-relative-paths-start)).
 - When a service folder is not found, `level = debug` shows the full path isanager tried and what it was resolved from.
 - The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([docs/decisions.md](docs/decisions.md) D21).
+
+### Disabled services
+
+Add `disabled: true` to a service to switch it off without deleting its entry:
+
+```yaml
+  - code: jellyfin
+    path: jellyfin
+    disabled: true
+```
+
+isanager then behaves as if the entry were not in the file: `up -a`, `down -a`, groups and `status` skip it, `isanager up jellyfin` fails with `Service code 'jellyfin' does not exist`, and its other fields are not checked, so it can be left half edited. `disabled` must be `true` or `false`; leaving it out means `false`. With `level = debug`, each skipped entry is logged as `ignoring disabled service <name>`.
+
+Disabling a service does not stop it. To find disabled services that still run, use `isanager check-disabled`: it shows the `status` table for the disabled services only, then one line such as `1 disabled service is running: Jellyfin` or `no disabled service is running`. It exits with 1 when a disabled service runs or could not be checked, so it also works from cron:
+
+```bash
+isanager check-disabled > /dev/null || echo "a disabled service is still running"
+```
 
 ### Start and stop order
 
@@ -204,6 +223,7 @@ Targets are service codes, or group names with `-g`. `-a` targets every service.
 | `update` | `docker compose pull`, then `docker compose up -d --force-recreate` only if the pull succeeded. After all services, `docker image prune -f` runs once if at least one service was recreated. |
 | `logs` | `docker compose logs`, or `docker compose logs -f` with `-f`. Exactly one service. |
 | `status` | A table of the services (see below). Without targets it lists every service. |
+| `check-disabled` | Shows whether services with `disabled: true` still run (see [Disabled services](#disabled-services)). Takes no targets or options. |
 | `self-update` | Replaces isanager with the latest release (see [Updating](#updating)). Takes no targets or options. |
 
 | Option | Meaning |

@@ -58,6 +58,10 @@ impl Service {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Config {
     pub services: Vec<Service>,
+    /// Entries with `disabled: true`, in file order: every command ignores
+    /// them except `check-disabled` (`docs/decisions.md` D32, D33). Read
+    /// leniently, so their fields are never an error.
+    pub disabled: Vec<Service>,
 }
 
 /// Why `config.yaml` could not be loaded. Every case exits 2 (D4, D11).
@@ -88,6 +92,8 @@ pub enum ConfigError {
     },
     #[error("{}: service {position} `priority` must be an integer", path.display())]
     PriorityNotInteger { path: PathBuf, position: usize },
+    #[error("{}: service {position} `disabled` must be true or false", path.display())]
+    DisabledNotBoolean { path: PathBuf, position: usize },
 }
 
 /// Parses the content of `config.yaml`. `path` is only used in error
@@ -113,6 +119,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         Some(_) => return Err(ConfigError::ServicesNotList { path: path() }),
     };
     let mut services = Vec::with_capacity(items.len());
+    let mut disabled = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let position = index + 1;
         let Yaml::Hash(item) = item else {
@@ -121,6 +128,16 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
                 position,
             });
         };
+        let is_disabled = is_disabled(get(item, "disabled")).map_err(|NotBoolean| {
+            ConfigError::DisabledNotBoolean {
+                path: path(),
+                position,
+            }
+        })?;
+        if is_disabled {
+            disabled.push(lenient_service(item, position));
+            continue;
+        }
         let field = |field: &'static str| {
             scalar(get(item, field)).map_err(|NotScalar| ConfigError::FieldNotScalar {
                 path: path(),
@@ -147,7 +164,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
             priority,
         });
     }
-    Ok(Config { services })
+    Ok(Config { services, disabled })
 }
 
 /// Looks up a string key in a mapping. `None` only when the key is absent.
@@ -158,6 +175,36 @@ fn get<'a>(hash: &'a Hash, key: &str) -> Option<&'a Yaml> {
 /// A field value that is a list, a mapping or invalid for its tag. The
 /// caller adds the service position and field name ([`ConfigError::FieldNotScalar`]).
 struct NotScalar;
+
+/// A `disabled` that is not a boolean. The caller adds the service position
+/// ([`ConfigError::DisabledNotBoolean`]).
+struct NotBoolean;
+
+/// Reads `disabled` (D32). Absent and `null` are `false`.
+fn is_disabled(value: Option<&Yaml>) -> Result<bool, NotBoolean> {
+    match value {
+        None | Some(Yaml::Null) => Ok(false),
+        Some(Yaml::Boolean(flag)) => Ok(*flag),
+        Some(_) => Err(NotBoolean),
+    }
+}
+
+/// A disabled entry, read without failing (D32): a field that would be an
+/// error is missing. Without `name` and `code` it is named `service <n>`.
+fn lenient_service(item: &Hash, position: usize) -> Service {
+    let field = |field| scalar(get(item, field)).ok().flatten();
+    let code = field("code");
+    let name = field("name")
+        .or_else(|| code.clone())
+        .or_else(|| Some(format!("service {position}")));
+    Service {
+        path: field("path"),
+        group: field("group"),
+        priority: priority(get(item, "priority")).ok().flatten(),
+        code,
+        name,
+    }
+}
 
 /// A `priority` that is not an integer. The caller adds the service position
 /// ([`ConfigError::PriorityNotInteger`]).
@@ -487,6 +534,84 @@ mod tests {
         ];
         for (content, expected) in cases {
             assert_eq!(parse_err(content), expected, "content: {content:?}");
+        }
+    }
+
+    /// D32: `disabled: true` moves a service to `Config::disabled`, in file
+    /// order; `false`, `null` and absent keep it.
+    #[test]
+    fn disabled_services() {
+        let yaml = "services:
+  - {code: a, path: /a}
+  - {code: b, path: /b, disabled: true}
+  - {code: c, path: /c, disabled: false}
+  - {code: d, path: /d, disabled: null}
+  - {code: e, name: Echo, path: /e, disabled: True, priority: 3}
+";
+        let config = parse(yaml, &path()).unwrap();
+        let codes = |services: &[Service]| -> Vec<String> {
+            services.iter().filter_map(|s| s.code.clone()).collect()
+        };
+        assert_eq!(codes(&config.services), ["a", "c", "d"]);
+        assert_eq!(codes(&config.disabled), ["b", "e"]);
+        let echo = &config.disabled[1];
+        assert_eq!(echo.name.as_deref(), Some("Echo"));
+        assert_eq!(echo.path.as_deref(), Some("/e"));
+        assert_eq!(echo.priority, Some(3));
+    }
+
+    /// D32: a disabled entry is read leniently, its fields are never an
+    /// error, and without `name` or `code` it is called `service <n>`.
+    #[test]
+    fn disabled_entries_are_lenient() {
+        let yaml = "services:
+  - {code: a, path: /a}
+  - {code: [x], path: {y: 1}, priority: high, disabled: true}
+  - {disabled: true}
+";
+        let config = parse(yaml, &path()).unwrap();
+        assert_eq!(config.services.len(), 1);
+        let names: Vec<_> = config.disabled.iter().map(Service::display_name).collect();
+        assert_eq!(names, ["service 2", "service 3"]);
+        assert_eq!(config.disabled[0].code, None);
+        assert_eq!(config.disabled[0].path, None);
+        assert_eq!(config.disabled[0].priority, None);
+    }
+
+    /// D32: `disabled` must be a boolean, and positions keep counting the
+    /// disabled entries.
+    #[test]
+    fn disabled_must_be_boolean() {
+        let cases = [
+            (
+                "services:\n  - {code: a, disabled: yes}\n",
+                1,
+                "disabled` must be true or false",
+            ),
+            (
+                "services:\n  - {code: a}\n  - {code: b, disabled: 1}\n",
+                2,
+                "disabled` must be true or false",
+            ),
+            (
+                "services:\n  - {code: a, disabled: 'true'}\n",
+                1,
+                "disabled` must be true or false",
+            ),
+            (
+                "services:\n  - {code: a, disabled: [true]}\n",
+                1,
+                "disabled` must be true or false",
+            ),
+            (
+                "services:\n  - {code: a, disabled: true}\n  - {code: [b]}\n",
+                2,
+                "code` must be a string, number or boolean",
+            ),
+        ];
+        for (yaml, position, message) in cases {
+            let expected = format!("/cfg/config.yaml: service {position} `{message}");
+            assert_eq!(parse_err(yaml), expected, "{yaml:?}");
         }
     }
 

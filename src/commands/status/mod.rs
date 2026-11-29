@@ -77,7 +77,11 @@ where
 /// `isanager status | head -1`) is silent, as in Python. Any other write
 /// error is logged and fails the run, where Python crashes
 /// (`docs/decisions.md` D27).
-fn write_table(out: &mut dyn Write, table: &str, log: &mut dyn FnMut(Level, &str)) -> bool {
+pub(crate) fn write_table(
+    out: &mut dyn Write,
+    table: &str,
+    log: &mut dyn FnMut(Level, &str),
+) -> bool {
     match writeln!(out, "{table}").and_then(|()| out.flush()) {
         Ok(()) => true,
         Err(err) if err.kind() == io::ErrorKind::BrokenPipe => true,

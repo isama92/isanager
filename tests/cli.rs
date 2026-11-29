@@ -1333,3 +1333,148 @@ fn self_update_rejects_targets_and_flags() {
         );
     }
 }
+
+/// Writes a config with an enabled service `on` and a disabled service
+/// `off` (both in group `g`, with existing folders), and returns the root of
+/// their folders. `off_extra` is appended to the disabled entry.
+fn write_disabled_config(isa: &Isanager, off_extra: &str) -> PathBuf {
+    let root = isa.root.path().join("srv");
+    for code in ["on", "off"] {
+        std::fs::create_dir_all(root.join(code)).unwrap();
+    }
+    isa.write_config(&format!(
+        "services:\n  - code: on\n    group: g\n    path: {on}\n  - code: off\n    name: Off\n    group: g\n    path: {off}\n    disabled: true\n{off_extra}",
+        on = root.join("on").display(),
+        off = root.join("off").display(),
+    ));
+    root
+}
+
+/// D32: a disabled service is ignored like it is not in the file.
+#[test]
+fn disabled_services_are_ignored() {
+    // `up -a` and `-g` run only the enabled service.
+    for args in [&["up", "-a"][..], &["up", "g", "-g"]] {
+        let mut isa = isanager();
+        let root = write_disabled_config(&isa, "");
+        let log = log_docker_calls(&mut isa);
+        let (code, stdout, stderr) = run(&mut isa, args);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert_eq!(stdout, "1 ok\n", "{args:?}");
+        let on = root.join("on").canonicalize().unwrap();
+        assert_eq!(
+            docker_calls(&log),
+            vec![format!("{}: compose up -d", on.display())],
+            "{args:?}"
+        );
+    }
+    // `status` does not list it.
+    let mut isa = isanager();
+    write_disabled_config(&isa, "");
+    isa.env("FAKE_DOCKER_STDOUT", RUNNING_PS);
+    let (code, stdout, _) = run_status(&mut isa);
+    assert_eq!(code, Some(0));
+    assert!(stdout.contains("on "), "{stdout}");
+    assert!(!stdout.contains("Off"), "{stdout}");
+    // Naming it is like naming an unknown code.
+    let mut isa = isanager();
+    write_disabled_config(&isa, "");
+    let (code, _, stderr) = run(&mut isa, &["up", "off"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        stderr.contains("Service code 'off' does not exist"),
+        "{stderr}"
+    );
+}
+
+/// D32: a group made only of disabled services does not exist, and a config
+/// where every service is disabled has no services.
+#[test]
+fn only_disabled_services() {
+    let mut isa = isanager();
+    isa.write_config(
+        "services:\n  - {code: a, group: old, path: /x, disabled: true}\n  - {code: b, path: /y}\n",
+    );
+    let (code, _, stderr) = run(&mut isa, &["up", "old", "-g"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        stderr.contains("Service group 'old' does not exist"),
+        "{stderr}"
+    );
+
+    let mut isa = isanager();
+    isa.write_config("services:\n  - {code: a, path: /x, disabled: true}\n");
+    let (code, _, stderr) = run(&mut isa, &["up", "-a"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        stderr.contains("Config `services` are required"),
+        "{stderr}"
+    );
+}
+
+/// D32: each disabled service is mentioned at debug.
+#[test]
+fn disabled_services_logged_at_debug() {
+    let mut isa = isanager();
+    write_disabled_config(&isa, "");
+    isa.write_ini("[logging]\nlevel = debug\n");
+    let (_, _, stderr) = run(&mut isa, &["up", "-a"]);
+    assert!(
+        stderr.contains("ignoring disabled service Off\n"),
+        "{stderr}"
+    );
+}
+
+/// D33: `check-disabled` shows the disabled services and fails when one
+/// still runs.
+#[test]
+fn check_disabled_reports_running_services() {
+    let mut isa = isanager();
+    write_disabled_config(&isa, "");
+    isa.env("FAKE_DOCKER_STDOUT", RUNNING_PS);
+    let (code, stdout, stderr) = run(&mut isa, &["check-disabled"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stdout.starts_with("NAME"), "{stdout}");
+    assert!(stdout.contains("Off"), "{stdout}");
+    assert!(!stdout.contains("\non "), "{stdout}");
+    assert!(
+        stdout.ends_with("\n1 disabled service is running: Off\n"),
+        "{stdout}"
+    );
+
+    let mut isa = isanager();
+    write_disabled_config(&isa, "");
+    isa.env("FAKE_DOCKER_STDOUT", "");
+    let (code, stdout, stderr) = run(&mut isa, &["check-disabled"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(
+        stdout.ends_with("\nno disabled service is running\n"),
+        "{stdout}"
+    );
+}
+
+/// D33: no disabled services, and arguments it does not take.
+#[test]
+fn check_disabled_edge_cases() {
+    let mut isa = isanager();
+    isa.write_config(MINIMAL_CONFIG);
+    let (code, stdout, _) = run(&mut isa, &["check-disabled"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "no disabled services\n");
+
+    // Every service disabled is fine for check-disabled.
+    let mut isa = isanager();
+    isa.write_config("services:\n  - {code: a, path: /nonexistent/x, disabled: true}\n");
+    let (code, stdout, _) = run(&mut isa, &["check-disabled"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.ends_with("1 could not be checked: a\n"), "{stdout}");
+
+    let mut isa = isanager();
+    isa.write_config(MINIMAL_CONFIG);
+    let (code, _, stderr) = run(&mut isa, &["check-disabled", "abc"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        stderr.contains("check-disabled takes no targets or flags"),
+        "{stderr}"
+    );
+}

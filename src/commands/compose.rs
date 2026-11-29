@@ -35,7 +35,7 @@ impl ComposeCommand {
             Command::Down => Some(Self::Down),
             Command::Update => Some(Self::Update),
             Command::Recreate => Some(Self::Recreate),
-            Command::Logs | Command::Status | Command::SelfUpdate => None,
+            Command::Logs | Command::Status | Command::SelfUpdate | Command::CheckDisabled => None,
         }
     }
 

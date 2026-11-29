@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use crate::cli::{self, Cli, Command};
 use crate::commands::compose::{self, ComposeCommand};
-use crate::commands::{logs, self_update, status};
+use crate::commands::{check_disabled, logs, self_update, status};
 use crate::config::{self, Service};
 use crate::runner::Runner;
 use crate::runner::system::SystemRunner;
@@ -67,6 +67,30 @@ where
         }
     };
     log::debug!("{} loaded", config_path.display());
+    for service in &config.disabled {
+        log::debug!("ignoring disabled service {}", service.display_name());
+    }
+    // Before validation: it looks only at the disabled services, so a config
+    // where every service is disabled is fine (D33).
+    if cli.command == Command::CheckDisabled {
+        if !cli.targets.is_empty() || cli.group || cli.all || cli.follow {
+            log::error!("check-disabled takes no targets or flags");
+            return ExitCode::from(2);
+        }
+        let disabled: Vec<&Service> = config.disabled.iter().collect();
+        let stdout = io::stdout();
+        let color = status::use_color(
+            stdout.is_terminal(),
+            std::env::var_os("NO_COLOR").as_deref(),
+        );
+        return exit_code(check_disabled::run(
+            &SystemRunner,
+            &disabled,
+            settings.base_dir.as_deref(),
+            &mut stdout.lock(),
+            color,
+        ));
+    }
     if let Err(err) = validate::validate(&cli, &config) {
         log::error!("{err}");
         return ExitCode::from(2);
@@ -141,6 +165,9 @@ fn dispatch(
         Command::Logs => return logs::run(runner, services, base_dir, cli.follow),
         // `run` handles it before reading the config; kept for completeness.
         Command::SelfUpdate => return self_update(runner, out),
+        // `run` handles it before validation, with the disabled services;
+        // here there are none.
+        Command::CheckDisabled => return check_disabled::run(runner, &[], base_dir, out, color),
         Command::Status => return status::run(runner, services, base_dir, out, color),
     };
     compose::run(runner, compose, services, base_dir, out)
@@ -154,7 +181,9 @@ fn order_for_command(command: Command, services: &mut [&Service]) -> bool {
     let stop = match command {
         Command::Up | Command::Update | Command::Recreate => false,
         Command::Down => true,
-        Command::Logs | Command::Status | Command::SelfUpdate => return false,
+        Command::Logs | Command::Status | Command::SelfUpdate | Command::CheckDisabled => {
+            return false;
+        }
     };
     targets::order_by_priority(services, stop);
     true
