@@ -6,3 +6,4 @@ pub mod compose;
 pub mod logs;
 pub mod self_update;
 pub mod status;
+pub mod suspend;

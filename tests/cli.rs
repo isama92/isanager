@@ -21,6 +21,7 @@ fn fake_docker_dir() -> PathBuf {
 const SCRUBBED_ENV: &[&str] = &[
     "NO_COLOR",
     "XDG_CONFIG_HOME",
+    "XDG_STATE_HOME",
     "FAKE_DOCKER_LOG",
     "FAKE_DOCKER_STDOUT",
     "FAKE_DOCKER_STDERR",
@@ -1477,4 +1478,174 @@ fn check_disabled_edge_cases() {
         stderr.contains("check-disabled takes no targets or flags"),
         "{stderr}"
     );
+}
+
+/// The saved list of `suspend` under the fake `HOME` (D34).
+fn saved_list(isa: &Isanager) -> PathBuf {
+    isa.home_dir().join(".local/state/isanager/suspended")
+}
+
+/// Writes a config with `a` (priority 1) and `b` (no priority), both with
+/// existing folders, and returns their root.
+fn write_suspend_config(isa: &Isanager) -> PathBuf {
+    let root = isa.root.path().join("srv");
+    for code in ["a", "b"] {
+        std::fs::create_dir_all(root.join(code)).unwrap();
+    }
+    isa.write_config(&format!(
+        "services:\n  - code: a\n    path: {}\n    priority: 1\n  - code: b\n    path: {}\n",
+        root.join("a").display(),
+        root.join("b").display()
+    ));
+    root.canonicalize().unwrap()
+}
+
+/// The folders (relative to `root`) of the docker calls containing `what`.
+fn calls_for(log: &Path, root: &Path, what: &str) -> Vec<String> {
+    docker_calls(log)
+        .iter()
+        .filter(|line| line.contains(what))
+        .filter_map(|line| line.split(": ").next())
+        .map(|dir| {
+            dir.trim_start_matches(&format!("{}/", root.display()))
+                .to_owned()
+        })
+        .collect()
+}
+
+/// D34: `suspend` saves the running services, then stops every service in
+/// stop order.
+#[test]
+fn suspend_saves_and_stops() {
+    let mut isa = isanager();
+    let root = write_suspend_config(&isa);
+    isa.env("FAKE_DOCKER_STDOUT", RUNNING_PS);
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["suspend"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(
+        stdout.starts_with("saved 2 running services: a, b\n"),
+        "{stdout}"
+    );
+    assert!(stdout.ends_with("2 ok\n"), "{stdout}");
+    assert_eq!(std::fs::read_to_string(saved_list(&isa)).unwrap(), "a\nb\n");
+    assert_eq!(calls_for(&log, &root, "compose down"), ["b", "a"]);
+}
+
+/// D34: with nothing running, `suspend` keeps the saved list and stops
+/// nothing.
+#[test]
+fn suspend_with_nothing_running() {
+    let mut isa = isanager();
+    let root = write_suspend_config(&isa);
+    let saved = saved_list(&isa);
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, "old\n").unwrap();
+    isa.env("FAKE_DOCKER_STDOUT", "");
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["suspend"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("nothing is running: the saved list is kept and nothing is stopped"),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&saved).unwrap(), "old\n");
+    assert_eq!(calls_for(&log, &root, "compose down"), Vec::<String>::new());
+}
+
+/// D34: `resume` starts the saved services in start order, skips codes that
+/// are gone, and deletes the list.
+#[test]
+fn resume_starts_the_saved_services() {
+    let mut isa = isanager();
+    let root = write_suspend_config(&isa);
+    let saved = saved_list(&isa);
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, "b\na\ngone\n").unwrap();
+    let log = log_docker_calls(&mut isa);
+    let (code, stdout, stderr) = run(&mut isa, &["resume"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "2 ok\n");
+    assert!(
+        stderr.contains("gone from the saved list is not in config.yaml or is disabled, skipped"),
+        "{stderr}"
+    );
+    assert_eq!(calls_for(&log, &root, "compose up"), ["a", "b"]);
+    assert!(!saved.exists());
+}
+
+/// D34: services that fail to start stay in the list.
+#[test]
+fn resume_keeps_failed_services() {
+    let mut isa = isanager();
+    write_suspend_config(&isa);
+    let saved = saved_list(&isa);
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, "b\na\n").unwrap();
+    isa.env("FAKE_DOCKER_EXIT", "1");
+    let (code, stdout, _) = run(&mut isa, &["resume"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(stdout, "0 ok, 2 failed: a, b\n");
+    assert_eq!(std::fs::read_to_string(&saved).unwrap(), "a\nb\n");
+}
+
+/// D34: nothing saved, and arguments they do not take.
+#[test]
+fn suspend_resume_edge_cases() {
+    let mut isa = isanager();
+    write_suspend_config(&isa);
+    let (code, stdout, _) = run(&mut isa, &["resume"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "nothing to resume\n");
+
+    for command in ["suspend", "resume"] {
+        let mut isa = isanager();
+        write_suspend_config(&isa);
+        let (code, _, stderr) = run(&mut isa, &[command, "-a"]);
+        assert_eq!(code, Some(2), "{command}");
+        assert!(
+            stderr.contains(&format!("{command} takes no targets or flags")),
+            "{stderr}"
+        );
+    }
+}
+
+/// D34: a service whose state cannot be read is not saved, the others are,
+/// and the run exits 1.
+#[test]
+fn suspend_with_an_unreadable_service() {
+    let mut isa = isanager();
+    let root = isa.root.path().join("srv");
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    isa.write_config(&format!(
+        "services:\n  - code: a\n    path: {}\n  - code: lost\n    path: /nonexistent/isanager-lost\n",
+        root.join("a").display()
+    ));
+    isa.env("FAKE_DOCKER_STDOUT", RUNNING_PS);
+    let (code, stdout, stderr) = run(&mut isa, &["suspend"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("cannot read the state of lost, it is not saved"),
+        "{stderr}"
+    );
+    assert!(
+        stdout.starts_with("saved 1 running service: a\n"),
+        "{stdout}"
+    );
+    assert_eq!(std::fs::read_to_string(saved_list(&isa)).unwrap(), "a\n");
+}
+
+/// D34: a saved list whose services are all gone is cleared.
+#[test]
+fn resume_with_only_unknown_codes() {
+    let mut isa = isanager();
+    write_suspend_config(&isa);
+    let saved = saved_list(&isa);
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, "gone\n").unwrap();
+    let (code, stdout, stderr) = run(&mut isa, &["resume"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "nothing to resume\n");
+    assert!(!saved.exists());
 }

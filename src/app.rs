@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use crate::cli::{self, Cli, Command};
 use crate::commands::compose::{self, ComposeCommand};
-use crate::commands::{check_disabled, logs, self_update, status};
+use crate::commands::{check_disabled, logs, self_update, status, suspend};
 use crate::config::{self, Service};
 use crate::runner::Runner;
 use crate::runner::system::SystemRunner;
@@ -90,6 +90,10 @@ where
             &mut stdout.lock(),
             color,
         ));
+    }
+    // Before validation: they take no targets (D34).
+    if matches!(cli.command, Command::Suspend | Command::Resume) {
+        return suspend_or_resume(&cli, &config, settings.base_dir.as_deref());
     }
     if let Err(err) = validate::validate(&cli, &config) {
         log::error!("{err}");
@@ -168,6 +172,8 @@ fn dispatch(
         // `run` handles it before validation, with the disabled services;
         // here there are none.
         Command::CheckDisabled => return check_disabled::run(runner, &[], base_dir, out, color),
+        // `run` handles them before validation, with the state dir.
+        Command::Suspend | Command::Resume => return false,
         Command::Status => return status::run(runner, services, base_dir, out, color),
     };
     compose::run(runner, compose, services, base_dir, out)
@@ -181,12 +187,55 @@ fn order_for_command(command: Command, services: &mut [&Service]) -> bool {
     let stop = match command {
         Command::Up | Command::Update | Command::Recreate => false,
         Command::Down => true,
-        Command::Logs | Command::Status | Command::SelfUpdate | Command::CheckDisabled => {
-            return false;
-        }
+        Command::Logs
+        | Command::Status
+        | Command::SelfUpdate
+        | Command::CheckDisabled
+        | Command::Suspend
+        | Command::Resume => return false,
     };
     targets::order_by_priority(services, stop);
     true
+}
+
+/// Runs `suspend` or `resume` (D34) on the enabled services, with the state
+/// dir from the environment. Exit 2 for targets or flags, or when there is no
+/// state dir.
+fn suspend_or_resume(cli: &Cli, config: &config::Config, base_dir: Option<&Path>) -> ExitCode {
+    let name = if cli.command == Command::Suspend {
+        "suspend"
+    } else {
+        "resume"
+    };
+    if !cli.targets.is_empty() || cli.group || cli.all || cli.follow {
+        log::error!("{name} takes no targets or flags");
+        return ExitCode::from(2);
+    }
+    let state_dir = match settings::state_dir(|var| std::env::var_os(var)) {
+        Ok(dir) => dir,
+        Err(err) => {
+            log::error!("{err}");
+            return ExitCode::from(2);
+        }
+    };
+    let services: Vec<&Service> = config.services.iter().collect();
+    let run = if cli.command == Command::Suspend {
+        suspend::suspend
+    } else {
+        suspend::resume
+    };
+    let ok = run(
+        &SystemRunner,
+        &services,
+        base_dir,
+        &state_dir,
+        &mut io::stdout().lock(),
+        &mut |level, message| match level {
+            log::Level::Warn => logging::warn_always(module_path!(), message),
+            level => log::log!(level, "{message}"),
+        },
+    );
+    exit_code(ok)
 }
 
 /// Runs `self-update` (D31), prints its outcome to `out` or its error to

@@ -95,6 +95,20 @@ services:
 - When a service folder is not found, `level = debug` shows the full path isanager tried and what it was resolved from.
 - The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([docs/decisions.md](docs/decisions.md) D21).
 
+### Rebooting the server
+
+To stop everything before a reboot and start again only what was running:
+
+```bash
+isanager suspend   # before the reboot
+isanager resume    # after the reboot
+```
+
+- `suspend` checks which services run (`up` or `restarting`, as in `status`), saves their codes to `~/.local/state/isanager/suspended` (or `$XDG_STATE_HOME/isanager/suspended`), prints `saved 3 running services: …` and then runs `down` on every service, the ones with the lowest `priority` last.
+- If nothing runs, `suspend` warns `nothing is running: the saved list is kept and nothing is stopped` and does nothing, so running it twice never loses the list. When something runs, it replaces the previous list.
+- `resume` runs `up` only on the saved services, the lowest `priority` first, and deletes the list. Services that fail to start stay in the list, so running `resume` again retries them. A saved service that is no longer in `config.yaml` or is now disabled is skipped with a warning. With no saved list it prints `nothing to resume`.
+- A service whose state `suspend` cannot read is not saved, and the run exits with 1 after a warning.
+
 ### Disabled services
 
 Add `disabled: true` to a service to switch it off without deleting its entry:
@@ -224,6 +238,8 @@ Targets are service codes, or group names with `-g`. `-a` targets every service.
 | `logs` | `docker compose logs`, or `docker compose logs -f` with `-f`. Exactly one service. |
 | `status` | A table of the services (see below). Without targets it lists every service. |
 | `check-disabled` | Shows whether services with `disabled: true` still run (see [Disabled services](#disabled-services)). Takes no targets or options. |
+| `suspend` | Saves which services run, then stops every service (see [Rebooting the server](#rebooting-the-server)). Takes no targets or options. |
+| `resume` | Starts the services saved by `suspend`. Takes no targets or options. |
 | `self-update` | Replaces isanager with the latest release (see [Updating](#updating)). Takes no targets or options. |
 
 | Option | Meaning |
@@ -265,7 +281,7 @@ gitea      -      down             0/1
 | Code | Meaning |
 |---|---|
 | 0 | Everything succeeded. Stopping `logs` with Ctrl+C counts as success. |
-| 1 | At least one service failed, `status` has an error row or could not write its table, the final `docker image prune -f` failed, `self-update` failed, or `check-disabled` found a disabled service that runs or could not be checked. |
+| 1 | At least one service failed, `status` has an error row or could not write its table, the final `docker image prune -f` failed, `self-update` failed, `check-disabled` found a disabled service that runs or could not be checked, or `suspend`/`resume` could not read a state, save the list or start or stop a service. |
 | 2 | Usage or configuration error: invalid arguments, a validation failure, a missing or malformed `config.yaml`, or an invalid `isanager.ini`. |
 
 ## Migrating from the Python version

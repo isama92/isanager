@@ -23,6 +23,10 @@ pub enum Command {
     SelfUpdate,
     /// Show whether services with `disabled: true` still run (D33).
     CheckDisabled,
+    /// Save the running services, then stop every service (D34).
+    Suspend,
+    /// Start the services saved by `suspend` (D34).
+    Resume,
 }
 
 /// Parsed and normalised command line.
