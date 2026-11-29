@@ -296,7 +296,7 @@ Exit codes used below are defined in D11.
 - **Python:** services run in config order with `-a`, and in command line order (then config order) with codes or `-g` (Part 5). There is no way to start databases or a reverse proxy before the services that need them.
 - **Choice:** fix (added on 2026-11-29 after the migration, confirmed by the owner).
 - **Rust:**
-  - Each service in `config.yaml` may have `priority`, an integer (negative allowed). Absent or `null` means no priority. Any other value is a load error, `<path>: service <n> \`priority\` must be an integer`, exit 2.
+  - Each service in `config.yaml` may have `priority`, an integer (negative allowed). Absent or `null` means no priority. Any other value is a load error, `<path>: service <n> \`priority\` must be an integer`, exit 2. A disabled service's `priority` is not checked (D32).
   - After target resolution (Part 5), `up`, `update` and `recreate` run in ascending priority, then the services without one. `down` runs in the reverse rule: the services without a priority first, then descending priority, so whatever starts first stops last.
   - It applies to every run of these commands, whether the services come from `-a`, `-g` or codes on the command line. Services with the same priority (or none) keep the order resolution gave them. `status` keeps config order, and `logs` runs one service.
   - The summary line (D10) lists failures in the new run order. `update` still prunes once at the end (D9).

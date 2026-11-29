@@ -138,7 +138,7 @@ services:
     path: metube        # no priority: starts last, stops first
 ```
 
-`isanager up -a` starts postgres and traefik, then nextcloud, then metube. `isanager down -a` stops metube, then nextcloud, then postgres and traefik. `priority` must be a whole number (negative is fine), anything else stops isanager with exit code 2. With `level = debug`, isanager logs the `run order:` it uses. `status` always lists services in `config.yaml` order.
+`isanager up -a` starts postgres and traefik, then nextcloud, then metube. `isanager down -a` stops metube, then nextcloud, then postgres and traefik. `priority` must be a whole number (negative is fine), anything else stops isanager with exit code 2 (except on a disabled service, whose fields are not checked). With `level = debug`, isanager logs the `run order:` it uses. `status` always lists services in `config.yaml` order.
 
 ### `isanager.ini`
 
@@ -265,7 +265,7 @@ gitea      -      down             0/1
 | Code | Meaning |
 |---|---|
 | 0 | Everything succeeded. Stopping `logs` with Ctrl+C counts as success. |
-| 1 | At least one service failed, `status` has an error row or could not write its table, or the final `docker image prune -f` failed. |
+| 1 | At least one service failed, `status` has an error row or could not write its table, the final `docker image prune -f` failed, `self-update` failed, or `check-disabled` found a disabled service that runs or could not be checked. |
 | 2 | Usage or configuration error: invalid arguments, a validation failure, a missing or malformed `config.yaml`, or an invalid `isanager.ini`. |
 
 ## Migrating from the Python version
