@@ -1745,15 +1745,17 @@ fn resume_list_errors() {
 /// D34: without a state dir, `suspend` and `resume` exit 2.
 #[test]
 fn suspend_without_state_dir() {
-    let mut isa = isanager();
-    write_suspend_config(&isa);
-    isa.env("HOME", "");
-    let (code, _, stderr) = run(&mut isa, &["resume"]);
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.contains("cannot find the state directory: set XDG_STATE_HOME or HOME"),
-        "{stderr}"
-    );
+    for command in ["suspend", "resume"] {
+        let mut isa = isanager();
+        write_suspend_config(&isa);
+        isa.env("HOME", "");
+        let (code, _, stderr) = run(&mut isa, &[command]);
+        assert_eq!(code, Some(2), "{command}: {stderr}");
+        assert!(
+            stderr.contains("cannot find the state directory: set XDG_STATE_HOME or HOME"),
+            "{command}: {stderr}"
+        );
+    }
 }
 
 /// D33, D27: a table `check-disabled` cannot write is an error, exit 1.
