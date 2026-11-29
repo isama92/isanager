@@ -426,10 +426,6 @@ mod tests {
         }
     }
 
-    fn no_env(_: &str) -> Option<OsString> {
-        None
-    }
-
     /// `base_dir` value, env, and the expected dir or error message (where
     /// `{ini}` stands for the settings file path).
     type BaseDirCase<'a> = (
@@ -558,7 +554,7 @@ mod tests {
                 format!("[services]\n{keys}"),
             )
             .unwrap();
-            let settings = load(dir.path(), no_env).unwrap();
+            let settings = load(dir.path(), |_| None).unwrap();
             let file = file.map_or_else(|| dir.path().join(CONFIG_FILE), PathBuf::from);
             assert_eq!(settings.config_file, file, "row {}", index + 1);
             assert_eq!(
@@ -574,7 +570,7 @@ mod tests {
     #[test]
     fn load_without_base_dir() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(load(dir.path(), no_env).unwrap().base_dir, None);
+        assert_eq!(load(dir.path(), |_| None).unwrap().base_dir, None);
     }
 
     #[test]
@@ -604,7 +600,7 @@ mod tests {
     #[test]
     fn load_missing_file_uses_defaults() {
         let dir = tempfile::tempdir().unwrap();
-        let settings = load(dir.path(), no_env).unwrap();
+        let settings = load(dir.path(), |_| None).unwrap();
         assert_eq!(settings.config_dir, dir.path());
         assert_eq!(settings.log_level, LevelFilter::Error);
         assert_eq!(settings.loaded_from, None);
@@ -618,7 +614,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE);
         std::fs::write(&path, "junk\n[logging]\nlevel = info\n").unwrap();
-        let settings = load(dir.path(), no_env).unwrap();
+        let settings = load(dir.path(), |_| None).unwrap();
         assert_eq!(settings.log_level, LevelFilter::Info);
         assert_eq!(settings.loaded_from, Some(path));
         assert_eq!(settings.ignored, vec![IgnoredLine { line: 1 }]);
@@ -629,7 +625,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(SETTINGS_FILE), "[logging]\n").unwrap();
         assert_eq!(
-            load(dir.path(), no_env).unwrap().log_level,
+            load(dir.path(), |_| None).unwrap().log_level,
             LevelFilter::Error
         );
     }
@@ -640,7 +636,7 @@ mod tests {
         let path = dir.path().join(SETTINGS_FILE);
 
         std::fs::write(&path, "[logging]\nlevel = Info\n").unwrap();
-        let err = load(dir.path(), no_env).unwrap_err();
+        let err = load(dir.path(), |_| None).unwrap_err();
         assert_eq!(
             err.to_string(),
             format!(
@@ -650,12 +646,12 @@ mod tests {
         );
 
         std::fs::write(&path, b"[logging]\nlevel = \xff\n").unwrap();
-        let err = load(dir.path(), no_env).unwrap_err();
+        let err = load(dir.path(), |_| None).unwrap_err();
         assert!(matches!(err, SettingsError::Unreadable { .. }), "{err}");
 
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        let err = load(dir.path(), no_env).unwrap_err();
+        let err = load(dir.path(), |_| None).unwrap_err();
         assert!(
             err.to_string()
                 .starts_with(&format!("cannot read {}: ", path.display())),

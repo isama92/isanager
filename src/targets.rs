@@ -62,18 +62,15 @@ mod tests {
     /// `code`s (as written in `config.yaml`) with `expected`.
     fn check(rows: &[(&[&str], &str, &[&str])]) {
         for (index, (args, yaml, expected)) in rows.iter().enumerate() {
-            let config = match crate::config::parse(yaml, Path::new("config.yaml")) {
-                Ok(config) => config,
-                Err(err) => panic!("row {}: bad fixture {yaml:?}: {err}", index + 1),
-            };
+            let config = crate::config::parse(yaml, Path::new("config.yaml"));
+            assert!(config.is_ok(), "row {}: {yaml:?}: {config:?}", index + 1);
+            let config = config.unwrap();
             let argv = std::iter::once("isanager").chain(args.iter().copied());
-            let cli = match crate::cli::parse(argv) {
-                Ok(cli) => cli,
-                Err(err) => panic!("row {}: bad args {args:?}: {err}", index + 1),
-            };
-            if let Err(err) = crate::validate::validate(&cli, &config) {
-                panic!("row {}: args {args:?} fail validation: {err}", index + 1);
-            }
+            let cli = crate::cli::parse(argv);
+            assert!(cli.is_ok(), "row {}: {args:?}: {cli:?}", index + 1);
+            let cli = cli.unwrap();
+            let valid = crate::validate::validate(&cli, &config);
+            assert!(valid.is_ok(), "row {}: {args:?}: {valid:?}", index + 1);
             let actual: Vec<&str> = resolve(&cli, &config)
                 .iter()
                 .map(|service| service.code.as_deref().unwrap_or("<none>"))
@@ -144,14 +141,8 @@ mod tests {
     /// The same `Service` values come back, not copies.
     #[test]
     fn borrows_from_the_config() {
-        let config = match crate::config::parse(THREE, Path::new("config.yaml")) {
-            Ok(config) => config,
-            Err(err) => panic!("bad fixture: {err}"),
-        };
-        let cli = match crate::cli::parse(["isanager", "up", "ghi"]) {
-            Ok(cli) => cli,
-            Err(err) => panic!("bad args: {err}"),
-        };
+        let config = crate::config::parse(THREE, Path::new("config.yaml")).unwrap();
+        let cli = crate::cli::parse(["isanager", "up", "ghi"]).unwrap();
         let resolved = resolve(&cli, &config);
         assert_eq!(resolved.len(), 1);
         assert!(

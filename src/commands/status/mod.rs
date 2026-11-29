@@ -141,11 +141,9 @@ mod tests {
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            if self.on_flush {
-                Err(self.kind.into())
-            } else {
-                Ok(())
-            }
+            (!self.on_flush)
+                .then_some(())
+                .ok_or_else(|| self.kind.into())
         }
     }
 

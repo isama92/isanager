@@ -135,10 +135,9 @@ mod tests {
 
     fn check(rows: &[(&[&str], &str, Expected)]) {
         for (index, (args, yaml, expected)) in rows.iter().enumerate() {
-            let config = match crate::config::parse(yaml, Path::new("config.yaml")) {
-                Ok(config) => config,
-                Err(err) => panic!("row {}: bad fixture {yaml:?}: {err}", index + 1),
-            };
+            let config = crate::config::parse(yaml, Path::new("config.yaml"));
+            assert!(config.is_ok(), "row {}: {yaml:?}: {config:?}", index + 1);
+            let config = config.unwrap();
             let argv = std::iter::once("isanager").chain(args.iter().copied());
             let actual = match crate::cli::parse(argv) {
                 Err(_) => ParseError,

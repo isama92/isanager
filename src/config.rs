@@ -305,17 +305,15 @@ mod tests {
     }
 
     fn parse_ok(content: &str) -> Vec<Service> {
-        match parse(content, &path()) {
-            Ok(config) => config.services,
-            Err(err) => panic!("content: {content:?}, error: {err}"),
-        }
+        let result = parse(content, &path());
+        assert!(result.is_ok(), "content: {content:?}, result: {result:?}");
+        result.unwrap().services
     }
 
     fn parse_err(content: &str) -> String {
-        match parse(content, &path()) {
-            Ok(config) => panic!("content: {content:?}, parsed: {config:?}"),
-            Err(err) => err.to_string(),
-        }
+        let result = parse(content, &path());
+        assert!(result.is_err(), "content: {content:?}, result: {result:?}");
+        result.unwrap_err().to_string()
     }
 
     /// Config half of Python's `test_config_to_dict` (the argument half is in

@@ -69,9 +69,8 @@ impl Log for StderrLogger {
 
 /// Installs the stderr logger at `level`. Only the first call has an effect.
 pub fn init(level: LevelFilter) {
-    if log::set_boxed_logger(Box::new(StderrLogger { level })).is_ok() {
-        log::set_max_level(level);
-    }
+    let _ =
+        log::set_boxed_logger(Box::new(StderrLogger { level })).map(|()| log::set_max_level(level));
 }
 
 #[cfg(test)]
