@@ -154,6 +154,7 @@ mod tests {
             name: None,
             group: None,
             priority: None,
+            build: false,
         }
     }
 

@@ -155,6 +155,7 @@ mod tests {
             name: Some(name.to_owned()),
             group: group.map(str::to_owned),
             priority: None,
+            build: false,
         }
     }
 

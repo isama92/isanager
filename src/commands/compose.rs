@@ -5,7 +5,8 @@
 //! failing service never stops the loop (`docs/decisions.md` D7). Unlike Python,
 //! `update` recreates only after a successful pull (D8), prunes images once
 //! per run instead of once per service (D9), and every run ends with a
-//! summary line on stdout (D10).
+//! summary line on stdout (D10). A service with `build: true` is also
+//! rebuilt from fresh base images by `update` (D35).
 
 use std::io::Write;
 use std::path::Path;
@@ -60,6 +61,7 @@ const UP: &[&str] = &["docker", "compose", "up", "-d"];
 const DOWN: &[&str] = &["docker", "compose", "down"];
 const RECREATE: &[&str] = &["docker", "compose", "up", "-d", "--force-recreate"];
 const PULL: &[&str] = &["docker", "compose", "pull"];
+const BUILD: &[&str] = &["docker", "compose", "build", "--pull", "--no-cache"];
 const PRUNE: &[&str] = &["docker", "image", "prune", "-f"];
 
 /// What happened in one run: the services by display name, in run order.
@@ -153,9 +155,12 @@ fn run_with(
             ComposeCommand::Up => exec(path, UP),
             ComposeCommand::Down => exec(path, DOWN),
             ComposeCommand::Recreate => exec(path, RECREATE),
-            // Never recreate with a stale image (D8).
+            // Never recreate with a stale image (D8). A locally built image
+            // is rebuilt first, so the stack is recreated once (D35).
             ComposeCommand::Update => {
-                let recreated = exec(path, PULL) && exec(path, RECREATE);
+                let recreated = exec(path, PULL)
+                    && (!service.build || exec(path, BUILD))
+                    && exec(path, RECREATE);
                 if recreated {
                     last_recreated = Some(path);
                 }
@@ -199,6 +204,7 @@ mod tests {
             name: name.map(str::to_owned),
             group: None,
             priority: None,
+            build: false,
         }
     }
 
@@ -375,6 +381,101 @@ mod tests {
                 "row {}",
                 index + 1
             );
+        }
+    }
+
+    /// D35: `update` on a `build: true` service builds from fresh base
+    /// images between the pull and the recreate. A failed build fails the
+    /// service and skips its recreate. Other commands never build.
+    #[test]
+    fn update_builds_flagged_services() {
+        struct Row {
+            command: ComposeCommand,
+            results: &'static [bool],
+            calls: Vec<(String, Vec<String>)>,
+            ok: &'static [&'static str],
+            failed: &'static [&'static str],
+        }
+        let mut built = service("b", Some("b"));
+        built.build = true;
+        let services = vec![service("a", Some("a")), built];
+        let rows = [
+            // Every step succeeds: one recreate per service, prune in b's path.
+            Row {
+                command: ComposeCommand::Update,
+                results: &[],
+                calls: vec![
+                    call("/srv/a", PULL),
+                    call("/srv/a", RECREATE),
+                    call("/srv/b", PULL),
+                    call("/srv/b", BUILD),
+                    call("/srv/b", RECREATE),
+                    call("/srv/b", PRUNE),
+                ],
+                ok: &["a", "b"],
+                failed: &[],
+            },
+            // b's build fails: no recreate, prune in a's path.
+            Row {
+                command: ComposeCommand::Update,
+                results: &[true, true, true, false],
+                calls: vec![
+                    call("/srv/a", PULL),
+                    call("/srv/a", RECREATE),
+                    call("/srv/b", PULL),
+                    call("/srv/b", BUILD),
+                    call("/srv/a", PRUNE),
+                ],
+                ok: &["a"],
+                failed: &["b"],
+            },
+            // b's pull fails: no build, no recreate.
+            Row {
+                command: ComposeCommand::Update,
+                results: &[true, true, false],
+                calls: vec![
+                    call("/srv/a", PULL),
+                    call("/srv/a", RECREATE),
+                    call("/srv/b", PULL),
+                    call("/srv/a", PRUNE),
+                ],
+                ok: &["a"],
+                failed: &["b"],
+            },
+            // b's recreate fails after a successful build.
+            Row {
+                command: ComposeCommand::Update,
+                results: &[false, true, true, false],
+                calls: vec![
+                    call("/srv/a", PULL),
+                    call("/srv/b", PULL),
+                    call("/srv/b", BUILD),
+                    call("/srv/b", RECREATE),
+                ],
+                ok: &[],
+                failed: &["a", "b"],
+            },
+            // `recreate` does not build.
+            Row {
+                command: ComposeCommand::Recreate,
+                results: &[],
+                calls: vec![call("/srv/a", RECREATE), call("/srv/b", RECREATE)],
+                ok: &["a", "b"],
+                failed: &[],
+            },
+            Row {
+                command: ComposeCommand::Up,
+                results: &[],
+                calls: vec![call("/srv/a", UP), call("/srv/b", UP)],
+                ok: &["a", "b"],
+                failed: &[],
+            },
+        ];
+        for (index, row) in rows.iter().enumerate() {
+            let (outcome, calls, _) = drive(row.command, &services, row.results);
+            assert_eq!(calls, row.calls, "row {}", index + 1);
+            assert_eq!(outcome.ok, names(row.ok), "row {}", index + 1);
+            assert_eq!(outcome.failed, names(row.failed), "row {}", index + 1);
         }
     }
 

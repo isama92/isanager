@@ -12,6 +12,9 @@
 #   disabled  true to keep the entry but ignore it in every command, false by
 #             default (docs/decisions.md D32); check-disabled shows whether
 #             disabled services still run
+#   build     true when the service builds its image from a Dockerfile: update
+#             then also runs docker compose build --pull --no-cache before
+#             recreating it, false by default (docs/decisions.md D35)
 #
 # ${VAR} and $VAR are replaced with the environment variable VAR, which must
 # be set. An absolute path is used as it is. A relative path starts from
@@ -26,6 +29,9 @@ services:
     priority: 1
   - code: second_service_code
     path: '${SERVICES_DIR}/second_service'
+  - code: built_service_code
+    path: '${SERVICES_DIR}/built_service'
+    build: true
   # - code: old_service
   #   path: '/srv/docker/old_service'
   #   disabled: true

@@ -27,6 +27,9 @@ pub struct Service {
     /// Start order of multi-service runs: lower first, `None` last, and the
     /// reverse for `down` (`docs/decisions.md` D30).
     pub priority: Option<i64>,
+    /// `update` also runs `docker compose build --pull --no-cache` between
+    /// the pull and the recreate, for locally built images (D35).
+    pub build: bool,
 }
 
 impl Service {
@@ -92,8 +95,12 @@ pub enum ConfigError {
     },
     #[error("{}: service {position} `priority` must be an integer", path.display())]
     PriorityNotInteger { path: PathBuf, position: usize },
-    #[error("{}: service {position} `disabled` must be true or false", path.display())]
-    DisabledNotBoolean { path: PathBuf, position: usize },
+    #[error("{}: service {position} `{field}` must be true or false", path.display())]
+    FieldNotBoolean {
+        path: PathBuf,
+        position: usize,
+        field: &'static str,
+    },
 }
 
 /// Parses the content of `config.yaml`. `path` is only used in error
@@ -128,13 +135,14 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
                 position,
             });
         };
-        let is_disabled = is_disabled(get(item, "disabled")).map_err(|NotBoolean| {
-            ConfigError::DisabledNotBoolean {
+        let flag = |field: &'static str| {
+            boolean(get(item, field)).map_err(|NotBoolean| ConfigError::FieldNotBoolean {
                 path: path(),
                 position,
-            }
-        })?;
-        if is_disabled {
+                field,
+            })
+        };
+        if flag("disabled")? {
             disabled.push(lenient_service(item, position));
             continue;
         }
@@ -152,6 +160,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
                 position,
             }
         })?;
+        let build = flag("build")?;
         let code = field("code")?;
         let path = field("path")?;
         let name = field("name")?.or_else(|| code.clone());
@@ -162,6 +171,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
             name,
             group,
             priority,
+            build,
         });
     }
     Ok(Config { services, disabled })
@@ -176,12 +186,13 @@ fn get<'a>(hash: &'a Hash, key: &str) -> Option<&'a Yaml> {
 /// caller adds the service position and field name ([`ConfigError::FieldNotScalar`]).
 struct NotScalar;
 
-/// A `disabled` that is not a boolean. The caller adds the service position
-/// ([`ConfigError::DisabledNotBoolean`]).
+/// A `disabled` or `build` that is not a boolean. The caller adds the
+/// service position and field name ([`ConfigError::FieldNotBoolean`]).
 struct NotBoolean;
 
-/// Reads `disabled` (D32). Absent and `null` are `false`.
-fn is_disabled(value: Option<&Yaml>) -> Result<bool, NotBoolean> {
+/// Reads a flag: `disabled` (D32) or `build` (D35). Absent and `null` are
+/// `false`.
+fn boolean(value: Option<&Yaml>) -> Result<bool, NotBoolean> {
     match value {
         None | Some(Yaml::Null) => Ok(false),
         Some(Yaml::Boolean(flag)) => Ok(*flag),
@@ -201,6 +212,7 @@ fn lenient_service(item: &Hash, position: usize) -> Service {
         path: field("path"),
         group: field("group"),
         priority: priority(get(item, "priority")).ok().flatten(),
+        build: boolean(get(item, "build")).unwrap_or(false),
         code,
         name,
     }
@@ -268,6 +280,7 @@ mod tests {
             name: Some(name.to_owned()),
             group: group.map(str::to_owned),
             priority: None,
+            build: false,
         }
     }
 
@@ -280,6 +293,7 @@ mod tests {
             name: Some(code.to_owned()),
             group: group.map(str::to_owned),
             priority: None,
+            build: false,
         }
     }
 
@@ -299,6 +313,7 @@ mod tests {
                 name: name.map(str::to_owned),
                 group: None,
                 priority: None,
+                build: false,
             };
             assert_eq!(service.display_name(), *expected, "row {}", index + 1);
         }
@@ -611,6 +626,55 @@ mod tests {
             let expected = format!("/cfg/config.yaml: service {position} `{message}");
             assert_eq!(parse_err(yaml), expected, "{yaml:?}");
         }
+    }
+
+    /// D35: `build` is a boolean, `false` when absent or `null`, read as
+    /// YAML 1.2 (D21).
+    #[test]
+    fn build_flag() {
+        let cases = [
+            ("build: true", true),
+            ("build: True", true),
+            ("build: false", false),
+            ("build: null", false),
+            ("build: ~", false),
+            ("name: x", false),
+        ];
+        for (field, expected) in cases {
+            let yaml = format!("services:\n  - code: a\n    {field}\n");
+            let config = parse(&yaml, &path()).unwrap();
+            assert_eq!(config.services[0].build, expected, "{field}");
+        }
+    }
+
+    /// D35: any other `build` is a load error with the service position.
+    #[test]
+    fn build_must_be_boolean() {
+        let cases = [
+            ("services:\n  - {code: a, build: yes}\n", 1),
+            ("services:\n  - {code: a}\n  - {code: b, build: 1}\n", 2),
+            ("services:\n  - {code: a, build: 'true'}\n", 1),
+            ("services:\n  - {code: a, build: ./mail}\n", 1),
+            ("services:\n  - {code: a, build: [true]}\n", 1),
+        ];
+        for (yaml, position) in cases {
+            let expected =
+                format!("/cfg/config.yaml: service {position} `build` must be true or false");
+            assert_eq!(parse_err(yaml), expected, "{yaml:?}");
+        }
+    }
+
+    /// D32, D35: a disabled entry's `build` is read leniently.
+    #[test]
+    fn disabled_build_is_lenient() {
+        let yaml = "services:
+  - {code: a, path: /a}
+  - {code: b, build: yes, disabled: true}
+  - {code: c, build: true, disabled: true}
+";
+        let config = parse(yaml, &path()).unwrap();
+        let builds: Vec<bool> = config.disabled.iter().map(|s| s.build).collect();
+        assert_eq!(builds, [false, true]);
     }
 
     /// D30: integer priorities, negative too; missing and `null` are none.
