@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.8](https://github.com/isama92/isanager/compare/v0.1.7...v0.1.8) - 2026-12-18
+
+### Added
+
+- rebuild locally built images on update (build: true) ([#45](https://github.com/isama92/isanager/pull/45))
+
+### Other
+
+- *(deps)* bump the actions-minor-patch group across 1 directory with 2 updates ([#43](https://github.com/isama92/isanager/pull/43))
+- *(deps)* bump the cargo-minor-patch group across 1 directory with 2 updates ([#44](https://github.com/isama92/isanager/pull/44))
+- coverage gate at 98% lines, CI job renamed to match ([#40](https://github.com/isama92/isanager/pull/40))
+- raise coverage to 99.25% and the gate to 99% lines ([#39](https://github.com/isama92/isanager/pull/39))
+
 ## [0.1.7](https://github.com/isama92/isanager/compare/v0.1.6...v0.1.7) - 2026-11-29
 
 ### Added
