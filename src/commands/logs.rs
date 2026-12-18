@@ -88,6 +88,7 @@ mod tests {
             name: name.map(str::to_owned),
             group: None,
             priority: None,
+            build: false,
         }
     }
 

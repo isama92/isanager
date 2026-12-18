@@ -708,6 +708,39 @@ fn compose_commands_run_docker_in_the_service_dir() {
     }
 }
 
+/// D35: with `build: true`, `update` rebuilds from fresh base images
+/// between the pull and the recreate, and `recreate` still does not build.
+#[test]
+fn build_flag_rebuilds_on_update_only() {
+    let cases: [(&str, &[&str]); 2] = [
+        (
+            "update",
+            &[
+                "compose pull",
+                "compose build --pull --no-cache",
+                "compose up -d --force-recreate",
+                "image prune -f",
+            ],
+        ),
+        ("recreate", &["compose up -d --force-recreate"]),
+    ];
+    for (command, argvs) in cases {
+        let mut isa = isanager();
+        isa.write_config(&format!("{}    build: true\n", isa.service_config()));
+        let log = log_docker_calls(&mut isa);
+        let dir = isa.service_dir().canonicalize().unwrap();
+        let (code, stdout, stderr) = run(&mut isa, &[command, "abc"]);
+        assert_eq!(code, Some(0), "{command}: {stderr}");
+        assert_eq!(stdout, "1 ok\n", "{command}");
+        assert_eq!(stderr, "", "{command}");
+        let expected: Vec<String> = argvs
+            .iter()
+            .map(|argv| format!("{}: {argv}", dir.display()))
+            .collect();
+        assert_eq!(docker_calls(&log), expected, "{command}");
+    }
+}
+
 /// D7, D10, D11: a failing service is named in the summary and exits 1.
 #[test]
 fn failing_service_exits_1() {
@@ -883,15 +916,17 @@ fn status_colours_only_a_terminal_without_no_color() {
 }
 
 /// Part 12: the shipped examples load without warnings and drive a real run.
-/// `${SERVICES_DIR}` points at a temp dir holding the second service's folder.
+/// `${SERVICES_DIR}` points at a temp dir holding the folders of the second
+/// and third services.
 #[test]
 fn examples_load_and_run() {
     let mut isa = isanager();
     isa.write_config(include_str!("../config.yaml.example"))
         .write_ini(include_str!("../isanager.ini.example"));
     let services_dir = isa.root.path().join("services");
-    std::fs::create_dir_all(services_dir.join("second_service"))
-        .expect("failed to create service dir");
+    for dir in ["second_service", "built_service"] {
+        std::fs::create_dir_all(services_dir.join(dir)).expect("failed to create service dir");
+    }
     isa.env("SERVICES_DIR", &services_dir)
         .env("FAKE_DOCKER_STDOUT", RUNNING_PS);
     let (code, stdout, stderr) = run_status(&mut isa);
@@ -899,7 +934,11 @@ fn examples_load_and_run() {
     // never a configuration error.
     assert_ne!(code, Some(2), "stderr: {stderr}");
     assert!(stderr.is_empty(), "unexpected stderr: {stderr}");
-    for name in ["Optional Service Name", "second_service_code"] {
+    for name in [
+        "Optional Service Name",
+        "second_service_code",
+        "built_service_code",
+    ] {
         assert!(stdout.contains(name), "missing {name:?} in:\n{stdout}");
     }
     assert!(

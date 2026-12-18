@@ -354,3 +354,15 @@ Exit codes used below are defined in D11.
   - `resume` without a list prints `nothing to resume`, exit 0. Otherwise it matches the saved codes to the enabled services like targets: case insensitively (D5), and a code shared by several services names all of them, each once (D14). A code that matches none logs `<code> from the saved list is not in config.yaml or is disabled, skipped` as a warning. It runs `up` on the matches in the `up` order of D30, with the summary line, then deletes the list, or rewrites it with only the services that failed, so another `resume` retries them (exit 1). When every saved code was skipped it prints `nothing to resume` and deletes the list.
 - **Why:** after a reboot the owner wants back exactly what was running, not every service in the file. Refusing to overwrite the list when nothing runs keeps a second `suspend` from losing it, and replacing it otherwise avoids merging a stale list with services started by hand since.
 - **Parts:** 8, 10.
+
+## D35. Rebuilding locally built images on `update`
+
+- **Python:** no equivalent. `update` only pulls, so a service whose image is built from a Dockerfile (`build:` in compose) is never rebuilt from a new base image.
+- **Choice:** fix (added on 2026-12-18 after the migration, requested by the owner).
+- **Rust:**
+  - Each service in `config.yaml` may have `build`, a boolean (YAML 1.2, D21). Absent and `null` mean `false`, so existing entries are unchanged. Any other value is a load error, ``<path>: service <n> `build` must be true or false``, exit 2. A disabled service's `build` is not checked (D32).
+  - For a service with `build: true`, `update` runs `docker compose pull`, then `docker compose build --pull --no-cache`, then `docker compose up -d --force-recreate`, each only when the previous step succeeded (D8). A failed build fails the service like a failed pull: its recreate is skipped, it is listed in the summary (D10) and the next service runs (D7). The stack is recreated once, after both pull and build.
+  - Docker output, logging, priority order (D30) and the single `docker image prune -f` at the end (D9) are as for any `update`.
+  - `up` and `recreate` never build: they use whatever image is there, as compose does with `pull_policy: build`.
+- **Why:** with `build:` and `pull_policy: build` in compose, `pull` skips the built services and the recreate rebuilds them from the layer cache, so a base image pushed again under the same tag (security fixes) never arrives. `--pull` fetches the base images again and `--no-cache` makes sure every layer is rebuilt on top of them. Keeping it out of `recreate` keeps that command fast and free of network access.
+- **Parts:** 3, 8.

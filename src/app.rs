@@ -284,6 +284,7 @@ mod tests {
             name: Some("abc".to_owned()),
             group: None,
             priority: None,
+            build: false,
         }
     }
 

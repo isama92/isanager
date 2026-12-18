@@ -78,6 +78,7 @@ The list of services. Each service has:
 | `group` | no | Used with `-g` to target several services at once. |
 | `priority` | no | A whole number that sets the start order: lower numbers start first, services without one start last (see [Start and stop order](#start-and-stop-order)). |
 | `disabled` | no | `true` to keep the entry in the file but ignore it everywhere (see [Disabled services](#disabled-services)). Defaults to `false`. |
+| `build` | no | `true` when the service builds an image from a Dockerfile: `update` then also rebuilds it from fresh base images (see [Locally built images](#locally-built-images)). Defaults to `false`. |
 
 ```yaml
 services:
@@ -94,6 +95,24 @@ services:
 - After expansion, an **absolute path** is used as it is. A **relative path** starts from a folder set in `isanager.ini` (see [Where relative paths start](#where-relative-paths-start)).
 - When a service folder is not found, `level = debug` shows the full path isanager tried and what it was resolved from.
 - The file is YAML 1.2: `yes`, `no`, `on` and `off` are plain strings, and a duplicated key is an error ([docs/decisions.md](docs/decisions.md) D21).
+
+### Locally built images
+
+A compose service with `build:` gets its image from a Dockerfile instead of a registry. `docker compose pull` skips it, and the recreate of `update` rebuilds it from the layer cache, so a new base image pushed under the same tag (for example a security fix in `alpine:3.25`) never arrives. Add `build: true` to such a service:
+
+```yaml
+  - code: mail
+    path: mail
+    build: true
+```
+
+`isanager update mail` then runs, in the service's folder:
+
+1. `docker compose pull`, which pulls the images that are not built and skips the others
+2. `docker compose build --pull --no-cache`, which pulls the base images again and rebuilds every layer
+3. `docker compose up -d --force-recreate`, so the stack is recreated once, with both the pulled and the rebuilt images
+
+Each step runs only when the previous one succeeded. A failed pull or build fails the service, and its containers are not touched. Everything else is as for any `update`: the next service still runs, the summary line lists the failures and `docker image prune -f` runs once at the end. Only `update` builds: `recreate` and `up` start from the images already there, as before. `build` must be `true` or `false`; leaving it out means `false`.
 
 ### Rebooting the server
 
@@ -234,7 +253,7 @@ Targets are service codes, or group names with `-g`. `-a` targets every service.
 | `up` | `docker compose up -d` |
 | `down` | `docker compose down` |
 | `recreate` | `docker compose up -d --force-recreate` |
-| `update` | `docker compose pull`, then `docker compose up -d --force-recreate` only if the pull succeeded. After all services, `docker image prune -f` runs once if at least one service was recreated. |
+| `update` | `docker compose pull`, then `docker compose up -d --force-recreate` only if the pull succeeded. For a service with `build: true`, `docker compose build --pull --no-cache` runs between the two, and the recreate only if the build succeeded too (see [Locally built images](#locally-built-images)). After all services, `docker image prune -f` runs once if at least one service was recreated. |
 | `logs` | `docker compose logs`, or `docker compose logs -f` with `-f`. Exactly one service. |
 | `status` | A table of the services (see below). Without targets it lists every service. |
 | `check-disabled` | Shows whether services with `disabled: true` still run (see [Disabled services](#disabled-services)). Takes no targets or options. |
