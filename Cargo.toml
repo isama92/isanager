@@ -2,7 +2,7 @@
 name = "isanager"
 version = "0.1.8"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 description = "Manage your docker compose services"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/isama92/isanager"
